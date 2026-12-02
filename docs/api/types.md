@@ -348,8 +348,12 @@ interface Connection {
   sourceHandle?: string;
   target: string;
   targetHandle?: string;
+  sourcePosition?: HandlePosition;
+  targetPosition?: HandlePosition;
 }
 ```
+
+`sourcePosition` / `targetPosition` are the positions of the handles a pointer connection actually used — set on connections made by dragging or clicking, absent otherwise. They tell a schema row's left pip from its right one, which share a handle id (see [Connecting from either side](../addons/schema.md#connecting-from-either-side)). They are event-only and never copied onto the created edge.
 
 ---
 

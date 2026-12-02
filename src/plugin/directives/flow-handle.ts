@@ -541,6 +541,73 @@ export async function applyReconnectValidation(params: {
   return { applied: true };
 }
 
+// ── Handle sides: positions on the connection, pins on the edge ─────────────
+//
+// A schema row has a handle on each side sharing one (id, type). With the
+// opposite-side mirrors live (`schemaSourceHandles` / `schemaTargetHandles:
+// 'both'`) a connection can start from or land on either side. The positions
+// used ride on the `Connection` (event-only), and a handle the schema marked
+// `data-flow-handle-pin` (a non-natural side) pins its end of the created edge
+// with the `-l` / `-r` handle-id suffix that edge geometry already honours.
+
+/** A handle element's declared position, if it has one. */
+function handlePositionOf(el: HTMLElement | null | undefined): HandlePosition | undefined {
+  return (el?.dataset.flowHandlePosition as HandlePosition | undefined) || undefined;
+}
+
+/** The `-l` / `-r` suffix for a left/right position, '' otherwise. */
+function sideSuffix(position: string | undefined): string {
+  return position === 'left' ? '-l' : position === 'right' ? '-r' : '';
+}
+
+/** The pin a handle element asks for: its side suffix when marked `data-flow-handle-pin`, else ''. */
+function handlePin(el: HTMLElement | null | undefined): string {
+  return el?.hasAttribute('data-flow-handle-pin') ? sideSuffix(el.dataset.flowHandlePosition) : '';
+}
+
+/** `connection` plus the positions of the handles used — each only when known. */
+function withPositions(
+  connection: Connection,
+  sourcePosition: HandlePosition | undefined,
+  targetPosition: HandlePosition | undefined,
+): Connection {
+  const out: Connection = { ...connection };
+  if (sourcePosition) out.sourcePosition = sourcePosition;
+  if (targetPosition) out.targetPosition = targetPosition;
+  return out;
+}
+
+/**
+ * The edge a connection creates. Drops the event-only positions and appends each
+ * end's pin (`-l` / `-r`) to its handle id.
+ */
+function edgeFromConnection(id: string, connection: Connection, sourcePin = '', targetPin = ''): FlowEdge {
+  const edge = { id, ...connection } as FlowEdge & Partial<Connection>;
+  delete edge.sourcePosition;
+  delete edge.targetPosition;
+  if (sourcePin) edge.sourceHandle = (connection.sourceHandle ?? 'source') + sourcePin;
+  if (targetPin) edge.targetHandle = (connection.targetHandle ?? 'target') + targetPin;
+  return edge;
+}
+
+/**
+ * The live handle of the OTHER type stacked on the same spot as `handleEl` — a
+ * schema row's target and its mirror source on the left, or source and mirror
+ * target on the right. An inert handle (`pointer-events: none`) is no partner.
+ */
+function stackedPartner(handleEl: HTMLElement): HTMLElement | null {
+  const { flowHandleType: type, flowHandlePosition: position, flowHandleId: id } = handleEl.dataset;
+  for (const sib of Array.from(handleEl.parentElement?.children ?? [])) {
+    if (sib === handleEl || !(sib instanceof HTMLElement)) continue;
+    const d = sib.dataset;
+    if (!d.flowHandleType || d.flowHandleType === type) continue;
+    if (d.flowHandlePosition !== position || d.flowHandleId !== id) continue;
+    if (getComputedStyle(sib).pointerEvents === 'none') continue;
+    return sib;
+  }
+  return null;
+}
+
 /**
  * Validate + apply a new connection (drag-to-connect / keyboard-connect).
  *
@@ -620,7 +687,7 @@ export async function applyConnectValidation(params: {
 
   // ── Apply — create the edge ───────────────────────────────────────────
   const edgeId = `e-${connection.source}-${connection.target}-${Date.now()}-${edgeIdCounter++}`;
-  const edge = { id: edgeId, ...connection } as FlowEdge;
+  const edge = edgeFromConnection(edgeId, connection);
   canvas.addEdges(edge);
   canvas._emit?.('connect', { connection });
 
@@ -1086,7 +1153,7 @@ export function startSourceHandlePointerInteraction(
       const targetNodeId = targetNodeEl?.dataset.flowNodeId ?? null;
       const targetHandleId = targetHandle?.dataset.flowHandleId ?? 'target';
 
-      const validEdges: Array<{ id: string; source: string; sourceHandle: string; target: string; targetHandle: string }> = [];
+      const validEdges: FlowEdge[] = [];
       const validConnections: Connection[] = [];
       const invalidEntries: MultiConnectLine[] = [];
       const validEntries: MultiConnectLine[] = [];
@@ -1095,12 +1162,14 @@ export function startSourceHandlePointerInteraction(
         const targetNode = canvas.getNode(targetNodeId);
 
         for (const entry of multiConnectLines.values()) {
-          const connection = {
+          // Only the dragged handle's side is known; other selected sources keep theirs.
+          const dragged = entry.sourceNodeId === sourceNodeId && entry.sourceHandleId === handleId;
+          const connection = withPositions({
             source: entry.sourceNodeId,
             sourceHandle: entry.sourceHandleId,
             target: targetNodeId,
             targetHandle: targetHandleId,
-          };
+          }, dragged ? handlePositionOf(handleEl) : undefined, handlePositionOf(targetHandle));
 
           const builtInValid = targetNode?.connectable !== false
             && entry.sourceNodeId !== targetNodeId
@@ -1113,7 +1182,7 @@ export function startSourceHandlePointerInteraction(
 
           if (globalValid) {
             const edgeId = `e-${entry.sourceNodeId}-${targetNodeId}-${Date.now()}-${edgeIdCounter++}`;
-            validEdges.push({ id: edgeId, ...connection });
+            validEdges.push(edgeFromConnection(edgeId, connection, dragged ? handlePin(handleEl) : '', handlePin(targetHandle)));
             validConnections.push(connection);
             validEntries.push(entry);
           } else {
@@ -1169,6 +1238,8 @@ export function startSourceHandlePointerInteraction(
           source: sourceNodeId,
           sourceHandle: handleId,
           position: { x: 0, y: 0 },
+          sourcePosition: handlePositionOf(handleEl),
+          sourcePin: handlePin(handleEl),
         };
         // `.flow-connecting` is raised by applyValidationClasses, together with
         // the handle classes it is the selector for.
@@ -1224,12 +1295,12 @@ export function startSourceHandlePointerInteraction(
           return;
         }
 
-        const connection = {
+        const connection = withPositions({
           source: sourceNodeId,
           sourceHandle: handleId,
           target: targetNodeId,
           targetHandle: targetHandleId,
-        };
+        }, handlePositionOf(handleEl), handlePositionOf(targetHandle));
 
         if (isValidConnection(connection, canvas.edges, { preventCycles: canvas._config?.preventCycles })) {
           if (!checkConnectionRules(connection, canvas._config?.connectionRules, canvas._nodeMap)) {
@@ -1287,7 +1358,7 @@ export function startSourceHandlePointerInteraction(
           }
 
           const edgeId = `e-${sourceNodeId}-${targetNodeId}-${Date.now()}-${edgeIdCounter++}`;
-          canvas.addEdges({ id: edgeId, ...connection });
+          canvas.addEdges(edgeFromConnection(edgeId, connection, handlePin(handleEl), handlePin(targetHandle)));
           debug('connection', `Connection created: ${sourceNodeId} → ${targetNodeId}`, connection);
           canvas._emit('connect', { connection });
           canvas._emit('connect-end', { connection, ...connectEndBase });
@@ -1311,12 +1382,12 @@ export function startSourceHandlePointerInteraction(
           position: centeredPosition,
         });
         if (newNode) {
-          const connection: Connection = {
+          const connection: Connection = withPositions({
             source: sourceNodeId,
             sourceHandle: handleId,
             target: newNode.id,
             targetHandle: 'target',
-          };
+          }, handlePositionOf(handleEl), undefined);
           // Per-handle: only source validator fires; target node is not yet in DOM
           if (!checkHandleLimits(containerEl, connection, canvas.edges)) {
             debug('connection', 'Edge drop: connection rejected (handle limit)');
@@ -1327,7 +1398,7 @@ export function startSourceHandlePointerInteraction(
           } else if (!canvas._config.isValidConnection || canvas._config.isValidConnection(connection)) {
             canvas.addNodes(newNode);
             const edgeId = `e-${sourceNodeId}-${newNode.id}-${Date.now()}-${edgeIdCounter++}`;
-            canvas.addEdges({ id: edgeId, ...connection });
+            canvas.addEdges(edgeFromConnection(edgeId, connection, handlePin(handleEl)));
             debug('connection', `Edge drop: created node "${newNode.id}" and edge`, connection);
             canvas._emit('connect', { connection });
             canvas._emit('connect-end', { connection, ...connectEndBase });
@@ -1394,43 +1465,50 @@ export function startSourceHandlePointerInteraction(
  * end). A target handle with no reconnectable edge therefore FALLS THROUGH to the
  * node drag / schema row reorder underneath it — that is how you grab a node by
  * an unconnected target pip. Do not hoist the propagation calls.
+ *
+ * Returns whether it took the press (i.e. got past the guards), so
+ * `startHandlePointerInteraction` can hand a declined press on a stacked pip to
+ * the live source beneath it.
  */
 export function startTargetHandlePointerInteraction(
   handleEl: HTMLElement,
   canvas: any,
   e: PointerEvent,
-): void {
-  if (e.button !== 0) return;
+): boolean {
+  if (e.button !== 0) return false;
 
   const handleId = handleEl.dataset.flowHandleId ?? 'target';
   const nodeEl = handleEl.closest('[x-flow-node]');
   const nodeId = nodeEl?.getAttribute('data-flow-node-id') ?? null;
-  if (!canvas || !nodeId) return;
-  if (canvas._animationLocked) return;
+  if (!canvas || !nodeId) return false;
+  if (canvas._animationLocked) return false;
 
   // Global reconnectable guard
-  if (canvas._config?.edgesReconnectable === false) return;
+  if (canvas._config?.edgesReconnectable === false) return false;
 
   // Already reconnecting?
-  if (canvas._pendingReconnection) return;
+  if (canvas._pendingReconnection) return false;
 
   // Find edge(s) connected to this target handle
+  const pinned = sideSuffix(handleEl.dataset.flowHandlePosition);
   const matchingEdges = (canvas.edges as FlowEdge[]).filter(
     (edge: FlowEdge) =>
       edge.target === nodeId &&
-      (edge.targetHandle ?? 'target') === handleId,
+      ((edge.targetHandle ?? 'target') === handleId ||
+        // An edge pinned to this handle's side (`-l` / `-r`) ends here too.
+        (pinned !== '' && edge.targetHandle === handleId + pinned)),
   );
-  if (matchingEdges.length === 0) return;
+  if (matchingEdges.length === 0) return false;
 
   // Prefer the selected edge; if none selected require exactly one match
   const connectedEdge =
     matchingEdges.find((edge: FlowEdge) => edge.selected) ??
     (matchingEdges.length === 1 ? matchingEdges[0] : null);
-  if (!connectedEdge) return;
+  if (!connectedEdge) return false;
 
   // Per-edge reconnectable guard
   const edgeReconnectable = connectedEdge.reconnectable ?? true;
-  if (edgeReconnectable === false || edgeReconnectable === 'source') return;
+  if (edgeReconnectable === false || edgeReconnectable === 'source') return false;
 
   e.preventDefault();
   e.stopPropagation();
@@ -1443,7 +1521,7 @@ export function startTargetHandlePointerInteraction(
   const connectionSnapRadius = canvas._config?.connectionSnapRadius ?? 20;
 
   const containerEl = handleEl.closest('.flow-container') as HTMLElement;
-  if (!containerEl) return;
+  if (!containerEl) return true; // press already claimed (preventDefault above)
 
   // Compute source handle (anchor) center in flow coordinates
   const sourceNodeEl = containerEl.querySelector(
@@ -1470,7 +1548,7 @@ export function startTargetHandlePointerInteraction(
   } else {
     // Fallback: estimate source node bottom-center
     const sourceNode = canvas.getNode(connectedEdge.source);
-    if (!sourceNode) return;
+    if (!sourceNode) return true;
     const w = sourceNode.dimensions?.width ?? DEFAULT_NODE_WIDTH;
     const h = sourceNode.dimensions?.height ?? DEFAULT_NODE_HEIGHT;
     anchorX = sourceNode.position.x + w / 2;
@@ -1707,6 +1785,7 @@ export function startTargetHandlePointerInteraction(
   document.addEventListener('pointerup', onPointerUp);
   document.addEventListener('pointercancel', onPointerUp);
   activeHandleGestureCleanups.set(handleEl, cleanupReconnection);
+  return true;
 }
 
 /**
@@ -1722,10 +1801,19 @@ export function startHandlePointerInteraction(
   canvas: any,
   event: PointerEvent,
 ): void {
+  // A target and a live source stacked on one spot (a schema row's pip with its
+  // mirror live): the target gets first refusal, so an edge ending there can
+  // still be grabbed to reconnect; otherwise the press starts a new connection.
+  // While a click-to-connect is armed the press belongs to the target, whose
+  // click completes it.
+  const partner = stackedPartner(handleEl);
   if (handleEl.dataset.flowHandleType === 'source') {
+    if (partner && startTargetHandlePointerInteraction(partner, canvas, event)) return;
+    if (partner && canvas?.pendingConnection) return;
     startSourceHandlePointerInteraction(handleEl, canvas, event);
   } else {
-    startTargetHandlePointerInteraction(handleEl, canvas, event);
+    if (startTargetHandlePointerInteraction(handleEl, canvas, event)) return;
+    if (partner && !canvas?.pendingConnection) startSourceHandlePointerInteraction(partner, canvas, event);
   }
 }
 
@@ -2026,7 +2114,7 @@ export function registerFlowHandleDirective(Alpine: Alpine) {
         // so the delegated canvas-level listener can drive any handle. The canvas is
         // still resolved fresh on every press, exactly as before.
         const onPointerDown = (e: PointerEvent) => {
-          startSourceHandlePointerInteraction(el, getCanvas(), e);
+          startHandlePointerInteraction(el, getCanvas(), e);
         };
 
         if (usesLegacyHandlePointerListeners(initCanvas)) {
@@ -2124,12 +2212,13 @@ export function registerFlowHandleDirective(Alpine: Alpine) {
             return;
           }
 
-          const connection: Connection = {
+          const connection: Connection = withPositions({
             source: canvas.pendingConnection.source,
             sourceHandle: canvas.pendingConnection.sourceHandle,
             target: targetNodeId,
             targetHandle: handleId,
-          };
+          }, canvas.pendingConnection.sourcePosition, handlePositionOf(el));
+          const clickSourcePin: string = canvas.pendingConnection.sourcePin ?? '';
 
           const connectEndBase = { source: canvas.pendingConnection.source, sourceHandle: canvas.pendingConnection.sourceHandle, position: { x: 0, y: 0 } };
 
@@ -2198,7 +2287,7 @@ export function registerFlowHandleDirective(Alpine: Alpine) {
             }
 
             const edgeId = `e-${connection.source}-${connection.target}-${Date.now()}-${edgeIdCounter++}`;
-            canvas.addEdges({ id: edgeId, ...connection });
+            canvas.addEdges(edgeFromConnection(edgeId, connection, clickSourcePin, handlePin(el)));
             debug('connection', `Click-to-connect: ${connection.source} → ${connection.target}`, connection);
             canvas._emit('connect', { connection });
             canvas._emit('connect-end', { connection, ...connectEndBase });
@@ -2221,7 +2310,7 @@ export function registerFlowHandleDirective(Alpine: Alpine) {
         // Body at module scope (startTargetHandlePointerInteraction) so the
         // delegated canvas-level listener can drive any handle.
         const onTargetPointerDown = (e: PointerEvent) => {
-          startTargetHandlePointerInteraction(el, getCanvas(), e);
+          startHandlePointerInteraction(el, getCanvas(), e);
         };
 
         if (usesLegacyHandlePointerListeners(initCanvas)) {

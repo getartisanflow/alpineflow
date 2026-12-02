@@ -1572,6 +1572,26 @@
   transform: translate(-50%, -50%);
 }
 
+/* schemaSourceHandles / schemaTargetHandles: a mirror on a side the option
+   names is live, and a real handle on a side it leaves out is switched off.
+   Both stay in the layout, so edge geometry can still measure them. */
+.flow-schema-handle--mirror.flow-schema-handle--live {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.flow-schema-handle--off {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* A live mirror shares its spot with the other type's real handle. While a
+   connection is in progress the target sits on top, so a drop or a
+   click-to-connect lands on it. */
+.flow-connecting .flow-schema-handle--target {
+  z-index: 1;
+}
+
 /* ----------------------------------------------------------------------------
    Wait node — structural rules (layout only; colors live in the theme)
    Rendered by the x-flow-wait directive.

@@ -1390,4 +1390,85 @@ describe('x-flow-schema directive', () => {
       });
     });
   });
+
+  // ── Handle sides (schemaSourceHandles / schemaTargetHandles) ──────────────
+  // Which of each row's real + mirror handles is live. Interaction only: all
+  // four handles are always stamped and keep their positions, so edge geometry
+  // can still pick the nearer side whatever the options say.
+  describe('handle sides', () => {
+    function mountSides(config: Partial<FlowCanvasConfig>) {
+      clearChildren(document.body);
+      const container = document.createElement('div');
+      container.classList.add('flow-container');
+      (window as any).__decoratorScope = () => ({
+        _schemaMetrics: null,
+        viewport: { zoom: 1 },
+        _config: config,
+        node: { id: 't', data: { label: 'User', fields: [{ name: 'id', type: 'uuid' }] } },
+      });
+      container.setAttribute('x-data', '__decoratorScope()');
+      const host = document.createElement('div');
+      host.setAttribute('x-flow-schema', '');
+      host.className = 'flow-node';
+      host.setAttribute('data-flow-node-id', 't');
+      container.appendChild(host);
+      document.body.appendChild(container);
+      Alpine.initTree(container);
+      mountedTrees.push(container);
+      const row = host.querySelector('.flow-schema-row')!;
+      const pick = (sel: string) => row.querySelector(sel) as HTMLElement;
+      const handles = {
+        target: pick('.flow-schema-handle--target:not(.flow-schema-handle--mirror)'),
+        source: pick('.flow-schema-handle--source:not(.flow-schema-handle--mirror)'),
+        mirrorTarget: pick('.flow-schema-handle--target.flow-schema-handle--mirror'),
+        mirrorSource: pick('.flow-schema-handle--source.flow-schema-handle--mirror'),
+      };
+      // live / off / pinned, per handle — a compact picture of the row.
+      const state = Object.fromEntries(
+        Object.entries(handles).map(([k, el]) => [
+          k,
+          [
+            el.classList.contains('flow-schema-handle--live') ? 'live' : '',
+            el.classList.contains('flow-schema-handle--off') ? 'off' : '',
+            el.hasAttribute('data-flow-handle-pin') ? 'pin' : '',
+          ].filter(Boolean).join(' '),
+        ]),
+      );
+      return { handles, state };
+    }
+
+    it('defaults to today\'s row: source right, target left, mirrors inert', () => {
+      const { state } = mountSides({});
+      expect(state).toEqual({ target: '', source: '', mirrorTarget: '', mirrorSource: '' });
+    });
+
+    it("'both' makes the mirrors live and pins them — they are the non-natural sides", () => {
+      const { state } = mountSides({ schemaSourceHandles: 'both', schemaTargetHandles: 'both' });
+      expect(state).toEqual({ target: '', source: '', mirrorTarget: 'live pin', mirrorSource: 'live pin' });
+    });
+
+    it("'left' sources / 'right' targets swap sides — the live mirror is then the natural side, so unpinned", () => {
+      const { state } = mountSides({ schemaSourceHandles: 'left', schemaTargetHandles: 'right' });
+      expect(state).toEqual({ target: 'off', source: 'off', mirrorTarget: 'live', mirrorSource: 'live' });
+    });
+
+    it('sets each option independently', () => {
+      const { state } = mountSides({ schemaSourceHandles: 'both' });
+      expect(state).toEqual({ target: '', source: '', mirrorTarget: '', mirrorSource: 'live pin' });
+    });
+
+    it('treats an unknown value as the default', () => {
+      const { state } = mountSides({ schemaSourceHandles: 'up' as any });
+      expect(state.mirrorSource).toBe('');
+      expect(state.source).toBe('');
+    });
+
+    it('keeps every handle\'s id and position whatever the options', () => {
+      const { handles } = mountSides({ schemaSourceHandles: 'left', schemaTargetHandles: 'both' });
+      expect(handles.source.dataset.flowHandlePosition).toBe('right');
+      expect(handles.mirrorSource.dataset.flowHandlePosition).toBe('left');
+      expect(handles.mirrorTarget.dataset.flowHandlePosition).toBe('right');
+      for (const el of Object.values(handles)) expect(el.dataset.flowHandleId).toBe('id');
+    });
+  });
 });
