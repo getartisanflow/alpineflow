@@ -150,6 +150,11 @@ function rectCenter(r: DOMRect): XYPosition {
  * whichever side is physically closer, avoiding edges that jump to the
  * far side of the node when the source is repositioned.
  *
+ * When every candidate measures 0×0 (hidden with `display:none`, e.g. a
+ * collapsed node body), distances can't tell them apart. Then the handle whose
+ * declared position faces `opposingCenter` from `nodeEl`'s center wins, so the
+ * edge still lands on the near side instead of whichever comes first in the DOM.
+ *
  * NOTE: `opposingCenter` is expected in SCREEN coordinates (from a
  * `getBoundingClientRect` center), matching the space the handle rects
  * live in here. When it's not available, falls back to the first match.
@@ -157,14 +162,20 @@ function rectCenter(r: DOMRect): XYPosition {
 function pickClosestHandle(
   handles: NodeListOf<Element> | Element[],
   opposingCenter: XYPosition | undefined,
+  nodeEl?: Element | null,
 ): Element | null {
   const list = Array.from(handles);
   if (list.length === 0) return null;
   if (list.length === 1 || !opposingCenter) return list[0];
+  const rects = list.map((h) => (h as HTMLElement).getBoundingClientRect());
+  if (nodeEl && rects.every((r) => r.width === 0 && r.height === 0)) {
+    return pickFacingHandle(list, rectCenter(nodeEl.getBoundingClientRect()), opposingCenter);
+  }
   let best: Element | null = null;
   let bestDist = Infinity;
-  for (const h of list) {
-    const r = (h as HTMLElement).getBoundingClientRect();
+  for (let i = 0; i < list.length; i++) {
+    const h = list[i];
+    const r = rects[i];
     const cx = (r.left + r.right) / 2;
     const cy = (r.top + r.bottom) / 2;
     const dx = cx - opposingCenter.x;
@@ -172,6 +183,34 @@ function pickClosestHandle(
     const d2 = dx * dx + dy * dy;
     if (d2 < bestDist) {
       bestDist = d2;
+      best = h;
+    }
+  }
+  return best;
+}
+
+const SIDE_DIRECTION: Record<string, XYPosition> = {
+  left: { x: -1, y: 0 },
+  right: { x: 1, y: 0 },
+  top: { x: 0, y: -1 },
+  bottom: { x: 0, y: 1 },
+};
+
+/**
+ * The handle whose declared side points most toward `opposingCenter` as seen
+ * from `nodeCenter`. Strict `>` keeps the first in DOM order on a tie, the same
+ * tie-break as the distance path (and `schemaHandleSide`).
+ */
+function pickFacingHandle(list: Element[], nodeCenter: XYPosition, opposingCenter: XYPosition): Element {
+  const dx = opposingCenter.x - nodeCenter.x;
+  const dy = opposingCenter.y - nodeCenter.y;
+  let best = list[0];
+  let bestScore = -Infinity;
+  for (const h of list) {
+    const dir = SIDE_DIRECTION[h.getAttribute('data-flow-handle-position') ?? ''];
+    const score = dir ? dir.x * dx + dir.y * dy : -Infinity;
+    if (score > bestScore) {
+      bestScore = score;
       best = h;
     }
   }
@@ -208,12 +247,12 @@ export function resolveHandlePosition(
       const typed = nodeEl.querySelectorAll(
         `[data-flow-handle-id="${CSS.escape(handleId)}"][data-flow-handle-type="${handleType}"]`,
       );
-      let handleEl = pickClosestHandle(typed, opposingCenter);
+      let handleEl = pickClosestHandle(typed, opposingCenter, nodeEl);
       if (!handleEl) {
         const untyped = nodeEl.querySelectorAll(
           `[data-flow-handle-id="${CSS.escape(handleId)}"]`,
         );
-        handleEl = pickClosestHandle(untyped, opposingCenter);
+        handleEl = pickClosestHandle(untyped, opposingCenter, nodeEl);
       }
       if (handleEl) {
         return (handleEl.getAttribute('data-flow-handle-position') as HandlePosition)
@@ -509,12 +548,12 @@ function measureHandleCoords(
     const typed = nodeEl.querySelectorAll(
       `[data-flow-handle-id="${CSS.escape(handleId)}"][data-flow-handle-type="${handleType}"]`,
     );
-    handleEl = pickClosestHandle(typed, opposingCenter) as HTMLElement | null;
+    handleEl = pickClosestHandle(typed, opposingCenter, nodeEl) as HTMLElement | null;
     if (!handleEl) {
       const untyped = nodeEl.querySelectorAll(
         `[data-flow-handle-id="${CSS.escape(handleId)}"]`,
       );
-      handleEl = pickClosestHandle(untyped, opposingCenter) as HTMLElement | null;
+      handleEl = pickClosestHandle(untyped, opposingCenter, nodeEl) as HTMLElement | null;
     }
     // 2. If not found, a trailing '-l'/'-r' pins a side. Scope to the named
     //    field's row (id + type + side) so a schema node lands on that field's
