@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.5-alpha
+
+### Fixed — `zoomIn` / `zoomOut` zoom about the canvas centre
+
+`zoomIn()` and `zoomOut()` (and the controls panel's +/− buttons that call them) kept the viewport's `x`/`y` and changed only the zoom, so every step pivoted on the container's top-left corner and the content you were looking at slid out of view. They now adjust the pan so the flow point at the container centre stays put, matching `setCenter`. Without a mounted container they fall back to the old behaviour.
+
 ## v0.2.4-alpha — 2026-10-15
 
 Canvas translations, originated and contributed by [@Fanmade](https://github.com/Fanmade) ([#101](https://github.com/getartisanflow/alpineflow/pull/101)), plus documentation clarifications and expanded test coverage. Translations are additive: a canvas without `translations` shows the same English as before, apart from the plural fix below. The one behaviour-affecting follow-up considered for this batch — unifying the empty-graph `layout` event across the layout engines (#322) — was deliberately deferred.

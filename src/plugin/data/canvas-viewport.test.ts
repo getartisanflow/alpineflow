@@ -558,6 +558,86 @@ describe('createViewportMixin — zoomIn / zoomOut', () => {
     const call = panZoom.setViewport.mock.calls[0][0];
     expect(call.zoom).toBe(0.5); // clamped to default minZoom
   });
+
+  describe('anchors on the container centre', () => {
+    function setup(viewport: { x: number; y: number; zoom: number }, config: Record<string, unknown> = {}) {
+      const panZoom = { setViewport: vi.fn(), update: vi.fn() };
+      const container = document.createElement('div');
+      Object.defineProperty(container, 'clientWidth', { value: 800 });
+      Object.defineProperty(container, 'clientHeight', { value: 600 });
+      const ctx = mockCtx({
+        _container: container,
+        _panZoom: panZoom as any,
+        viewport,
+        _config: { minZoom: 0.1, maxZoom: 5, ...config } as any,
+      });
+      return { mixin: createViewportMixin(ctx), panZoom };
+    }
+
+    // The flow point under the container centre (400, 300) for a viewport.
+    const centreFlow = (vp: { x: number; y: number; zoom: number }) => ({
+      x: (400 - vp.x) / vp.zoom,
+      y: (300 - vp.y) / vp.zoom,
+    });
+
+    it('zoomIn keeps the flow point under the centre fixed', () => {
+      // Regression: zoomIn used to keep x/y, pinning the top-left corner instead.
+      const before = { x: 120, y: -40, zoom: 1 };
+      const { mixin, panZoom } = setup(before);
+
+      mixin.zoomIn();
+
+      const after = panZoom.setViewport.mock.calls[0][0];
+      expect(after.zoom).toBeCloseTo(ZOOM_STEP_FACTOR);
+      expect(centreFlow(after).x).toBeCloseTo(centreFlow(before).x);
+      expect(centreFlow(after).y).toBeCloseTo(centreFlow(before).y);
+    });
+
+    it('zoomOut keeps the flow point under the centre fixed', () => {
+      const before = { x: 120, y: -40, zoom: 1 };
+      const { mixin, panZoom } = setup(before);
+
+      mixin.zoomOut();
+
+      const after = panZoom.setViewport.mock.calls[0][0];
+      expect(after.zoom).toBeCloseTo(1 / ZOOM_STEP_FACTOR);
+      expect(centreFlow(after).x).toBeCloseTo(centreFlow(before).x);
+      expect(centreFlow(after).y).toBeCloseTo(centreFlow(before).y);
+    });
+
+    it('does not pan when already at the zoom limit', () => {
+      const before = { x: 120, y: -40, zoom: 2 };
+      const { mixin, panZoom } = setup(before, { maxZoom: 2 });
+
+      mixin.zoomIn();
+
+      expect(panZoom.setViewport.mock.calls[0][0]).toEqual(before);
+    });
+
+    it('keeps x/y when no container is mounted', () => {
+      const panZoom = { setViewport: vi.fn(), update: vi.fn() };
+      const ctx = mockCtx({
+        _container: null,
+        _panZoom: panZoom as any,
+        viewport: { x: 120, y: -40, zoom: 1 },
+        _config: { maxZoom: 5 } as any,
+      });
+
+      createViewportMixin(ctx).zoomIn();
+
+      const after = panZoom.setViewport.mock.calls[0][0];
+      expect(after).toMatchObject({ x: 120, y: -40 });
+      expect(after.zoom).toBeCloseTo(ZOOM_STEP_FACTOR);
+    });
+
+    it('passes options through', () => {
+      const { mixin, panZoom } = setup({ x: 0, y: 0, zoom: 1 });
+
+      mixin.zoomOut({ duration: 200 });
+
+      expect(panZoom.setViewport.mock.calls[0][1]).toEqual({ duration: 200 });
+    });
+  });
 });
 
 // ── setCenter ────────────────────────────────────────────────────────────────
