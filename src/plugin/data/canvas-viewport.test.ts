@@ -581,7 +581,7 @@ describe('createViewportMixin — zoomIn / zoomOut', () => {
     });
 
     it('zoomIn keeps the flow point under the centre fixed', () => {
-      // Regression: zoomIn used to keep x/y, pinning the top-left corner instead.
+      // Regression: zoomIn used to keep x/y, pivoting on the flow origin instead.
       const before = { x: 120, y: -40, zoom: 1 };
       const { mixin, panZoom } = setup(before);
 
@@ -618,6 +618,27 @@ describe('createViewportMixin — zoomIn / zoomOut', () => {
       const panZoom = { setViewport: vi.fn(), update: vi.fn() };
       const ctx = mockCtx({
         _container: null,
+        _panZoom: panZoom as any,
+        viewport: { x: 120, y: -40, zoom: 1 },
+        _config: { maxZoom: 5 } as any,
+      });
+
+      createViewportMixin(ctx).zoomIn();
+
+      const after = panZoom.setViewport.mock.calls[0][0];
+      expect(after).toMatchObject({ x: 120, y: -40 });
+      expect(after.zoom).toBeCloseTo(ZOOM_STEP_FACTOR);
+    });
+
+    it('keeps x/y when the container has no size (hidden tab, collapsed panel)', () => {
+      // A display:none container reports 0×0, so its "centre" would be the
+      // top-left corner and a server-driven zoom would drift the content.
+      const panZoom = { setViewport: vi.fn(), update: vi.fn() };
+      const container = document.createElement('div');
+      Object.defineProperty(container, 'clientWidth', { value: 0 });
+      Object.defineProperty(container, 'clientHeight', { value: 0 });
+      const ctx = mockCtx({
+        _container: container,
         _panZoom: panZoom as any,
         viewport: { x: 120, y: -40, zoom: 1 },
         _config: { maxZoom: 5 } as any,

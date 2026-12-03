@@ -22,12 +22,13 @@ import { debug } from '../../core/debug';
 
 /**
  * The viewport at `zoom` that keeps the flow point under the container centre
- * fixed, so stepped zooms (controls, shortcuts) don't pivot on the top-left
- * corner. Without a mounted container there is no centre, so x/y are kept.
+ * fixed, so stepped zooms (controls, `$flow`, server calls) don't pivot on the
+ * flow origin. Without a mounted container, or with one that has no size
+ * (inside a hidden tab or collapsed panel), there is no centre, so x/y are kept.
  */
 function zoomAboutCentre(ctx: CanvasContext, vp: Viewport, zoom: number): Viewport {
   const el = ctx._container;
-  if (!el) return { ...vp, zoom };
+  if (!el || el.clientWidth === 0 || el.clientHeight === 0) return { ...vp, zoom };
   const k = zoom / vp.zoom;
   const cx = el.clientWidth / 2;
   const cy = el.clientHeight / 2;
