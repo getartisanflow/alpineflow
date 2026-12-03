@@ -103,6 +103,39 @@ describe('resolveHandlePosition — all candidate handles hidden (0×0)', () => 
     expect(resolveHandlePosition(container, 'n1', 'h', 'target', undefined, { x: 200, y: 900 }, nodeEl)).toBe('bottom');
   });
 
+  it('keeps DOM order when the node itself has no layout (viewport-culled / hidden tab)', () => {
+    // A culled node is `display:none` as a whole: its own rect is 0×0 at the
+    // screen origin too, so "which side faces the other node" would be measured
+    // from (0,0) and every pair would pick right/bottom. With no geometry on
+    // either the handles or the node, keep the DOM-order degradation the schema
+    // fast path also relies on (canvas-dom.ts `schemaFieldIndexForEndpoint`).
+    const { container, nodeEl } = schemaNode();
+    nodeEl.getBoundingClientRect = () => rect({ left: 0, top: 0, right: 0, bottom: 0 });
+    expect(resolveHandlePosition(container, 'n1', 'id', 'target', undefined, RIGHT_OF_NODE, nodeEl)).toBe('left');
+    expect(resolveHandlePosition(container, 'n1', 'id', 'source', undefined, LEFT_OF_NODE, nodeEl)).toBe('right');
+  });
+
+  it('understands corner positions', () => {
+    const container = document.createElement('div');
+    const nodeEl = document.createElement('div');
+    nodeEl.setAttribute('data-flow-node-id', 'n1');
+    nodeEl.getBoundingClientRect = () => rect(NODE_RECT);
+    nodeEl.append(handle('h', 'target', 'top-left'), handle('h', 'target', 'bottom-right'));
+    container.appendChild(nodeEl);
+    expect(resolveHandlePosition(container, 'n1', 'h', 'target', undefined, { x: 900, y: 900 }, nodeEl)).toBe('bottom-right');
+    expect(resolveHandlePosition(container, 'n1', 'h', 'target', undefined, { x: -900, y: -900 }, nodeEl)).toBe('top-left');
+  });
+
+  it('accounts for node rotation', () => {
+    // Rotated 180°, the handle DECLARED on the left sits on the right on screen.
+    // The caller rotates the returned side to world space afterwards
+    // (rotateHandlePos), so the declared side that faces the other node is 'left'.
+    const { container, nodeEl } = schemaNode();
+    const rotated = { id: 'n1', position: { x: 0, y: 0 }, data: {}, rotation: 180 } as any;
+    expect(resolveHandlePosition(container, 'n1', 'id', 'target', rotated, RIGHT_OF_NODE, nodeEl)).toBe('left');
+    expect(resolveHandlePosition(container, 'n1', 'id', 'target', rotated, LEFT_OF_NODE, nodeEl)).toBe('right');
+  });
+
   it('still prefers a measurable handle by distance when rects exist', () => {
     // Guard: the visible-row behaviour is unchanged.
     const { container, nodeEl } = schemaNode();
