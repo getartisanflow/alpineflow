@@ -27,6 +27,8 @@ interface Connection {
   sourceHandle?: string;
   target: string;
   targetHandle?: string;
+  sourcePosition?: HandlePosition;
+  targetPosition?: HandlePosition;
 }
 ```
 

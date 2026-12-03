@@ -12,6 +12,7 @@ import type {
   EdgeGradient,
   Viewport,
   XYPosition,
+  HandlePosition,
   Dimensions,
   FlowCanvasConfig,
   PendingReconnection,
@@ -130,7 +131,15 @@ export interface CanvasContext {
   _fullscreenTarget: HTMLElement | null;
 
   /** Currently active connection drag, or null */
-  pendingConnection: { source: string; sourceHandle?: string; position: XYPosition } | null;
+  pendingConnection: {
+    source: string;
+    sourceHandle?: string;
+    position: XYPosition;
+    /** Click-to-connect: position of the source handle that was clicked. */
+    sourcePosition?: HandlePosition;
+    /** Click-to-connect: that handle's `-l` / `-r` pin, or '' (see `data-flow-handle-pin`). */
+    sourcePin?: string;
+  } | null;
 
   /** Currently active edge reconnection drag, or null */
   _pendingReconnection: PendingReconnection | null;

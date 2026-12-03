@@ -491,6 +491,9 @@ export interface HandleConfig {
   id?: string;
 }
 
+/** Sides of a schema row a handle type is live on. See `schemaSourceHandles`. */
+export type SchemaHandleSides = 'left' | 'right' | 'both';
+
 // ─── Connection (in-progress edge) ──────────────────────────────────────────
 
 export interface Connection {
@@ -498,6 +501,15 @@ export interface Connection {
   sourceHandle?: string;
   target: string;
   targetHandle?: string;
+  /**
+   * Position of the handle the connection actually started from, when it was
+   * made with a pointer (drag or click). Distinguishes a schema row's left pip
+   * from its right one, which share a handle id. Event-only: never copied onto
+   * the created edge.
+   */
+  sourcePosition?: HandlePosition;
+  /** Position of the handle the connection was dropped on. See `sourcePosition`. */
+  targetPosition?: HandlePosition;
 }
 
 /**
@@ -1693,6 +1705,25 @@ export interface FlowCanvasConfig {
    * See {@link SchemaRowClassResolver}. No-op unless the schema addon is registered.
    */
   schemaRowClass?: SchemaRowClassResolver;
+
+  /**
+   * Which side(s) of a schema row a connection can START from: `'right'`
+   * (default), `'left'`, or `'both'`. Interaction only — edges still route to
+   * whichever side is nearer the other node, as they always have. With `'both'`,
+   * a connection started from the left pip pins that end of the new edge to the
+   * left (`sourceHandle` gets a `-l` suffix); the right side, the natural one,
+   * stays unpinned. Read when rows render. No-op unless the schema addon is
+   * registered.
+   */
+  schemaSourceHandles?: SchemaHandleSides;
+
+  /**
+   * Which side(s) of a schema row a connection can be DROPPED on: `'left'`
+   * (default), `'right'`, or `'both'`. With `'both'`, a drop on the right pip pins
+   * that end of the new edge to the right (`targetHandle` gets a `-r` suffix).
+   * See `schemaSourceHandles`.
+   */
+  schemaTargetHandles?: SchemaHandleSides;
 
   /**
    * Resolve CSS classes to apply to a schema node, as a pure function of the node

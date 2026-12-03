@@ -751,6 +751,27 @@ On commit the directive calls `canvas.reorderFields(nodeId, orderedNames)` — s
 - Capture-phase click suppression on the dragged row prevents row-select from firing after drop.
 - Drop between any two rows on the same node; cross-node drags are rejected (silent fail).
 
+## Connecting from either side
+
+By default a row starts connections from its right pip and accepts them on its left pip. Two canvas options open up the other side:
+
+```js
+flowCanvas({
+  schemaSourceHandles: 'both', // 'right' (default) | 'left' | 'both'
+  schemaTargetHandles: 'both', // 'left' (default) | 'right' | 'both'
+  /* … */
+});
+```
+
+- **Interaction only.** The options decide where a connection can start and where it can be dropped. Edges still route to whichever side of the row is nearer the other node, as they always have.
+- **The row you start from is the source**, whichever side you used.
+- **Non-natural sides are pinned.** With `'both'`, a connection started from the left pip or dropped on the right pip pins that end of the new edge with the `-l` / `-r` handle-id suffix (`sourceHandle: 'user_id-l'`), so it stays on the side you chose. Ends made on the natural side (source right, target left) stay unpinned and keep following the geometry.
+- **`'left'` / `'right'` swap sides.** `schemaSourceHandles: 'left'` moves the source pip to the left and makes left the natural side, so those connections are not pinned.
+- **Reconnecting still works.** When a pip has both a target and a source on it, pressing it reconnects the edge ending there if there is one (the same rule as a plain target pip); otherwise it starts a new connection.
+- The `connect` event's [`Connection`](../api/types.md#connection) reports the sides used as `sourcePosition` / `targetPosition`, with the plain handle ids.
+
+Each row already renders a mirror handle on the opposite side of its target and source (the `mirrorTarget` / `mirrorSource` slots); these options make a mirror live (`flow-schema-handle--live`) or switch a real handle off (`flow-schema-handle--off`). They're read when rows render.
+
 ## Keyboard field navigation
 
 When `keyboardConnect: true` is set on the canvas, schema rows become focusable for keyboard-only field navigation:
@@ -790,6 +811,8 @@ The authoritative TypeScript types live in `src/schema/types.ts`:
 - `RenameFieldResult`, `RemoveFieldResult`, `ReorderFieldsResult`
 - `ReferenceSuggestion`
 - `SchemaGraphJSON`
+
+`SchemaHandleSides` (`'left' | 'right' | 'both'`, the type of `schemaSourceHandles` / `schemaTargetHandles`) is exported from `src/core/types.ts`.
 
 The field shape (`FlowSchemaField`) is defined in `src/core/types.ts` — see [Schema Nodes](../nodes/schema.md#field-shape).
 

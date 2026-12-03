@@ -16,6 +16,7 @@ import type {
   FlowNode,
   FlowSchemaField,
   SchemaClassValue,
+  SchemaHandleSides,
   SchemaMetrics,
   SchemaNodeClassMap,
   SchemaNodeClassResolver,
@@ -28,6 +29,33 @@ import type {
 } from '../../core/types';
 
 type SchemaData = { label?: string; fields?: FlowSchemaField[]; [k: string]: unknown };
+
+const HANDLE_SIDES: readonly SchemaHandleSides[] = ['left', 'right', 'both'];
+
+/** A `schemaSourceHandles` / `schemaTargetHandles` value, or `fallback` when unset or unknown. */
+function handleSides(value: unknown, fallback: SchemaHandleSides): SchemaHandleSides {
+  return HANDLE_SIDES.includes(value as SchemaHandleSides) ? (value as SchemaHandleSides) : fallback;
+}
+
+/**
+ * Mark which of a real handle and its opposite-side mirror is live for `sides`.
+ * `natural` is the real handle's side. The real handle is live unless the option
+ * names only the other side (then it is `--off`); the mirror is `--live` when the
+ * option includes its side. A live mirror under `'both'` is the NON-natural side,
+ * so it also carries `data-flow-handle-pin`: a connection made through it pins
+ * that end of the new edge (`-l` / `-r`), which core reads off the attribute.
+ */
+function applyHandleSides(
+  real: HTMLElement,
+  mirror: HTMLElement,
+  sides: SchemaHandleSides,
+  natural: 'left' | 'right',
+): void {
+  if (sides === natural) return; // today's row: real live, mirror inert
+  mirror.classList.add('flow-schema-handle--live');
+  if (sides === 'both') mirror.setAttribute('data-flow-handle-pin', '');
+  else real.classList.add('flow-schema-handle--off');
+}
 type NodeRef = { data?: SchemaData } | undefined | null;
 
 /**
@@ -127,6 +155,21 @@ export function registerFlowSchemaDirective(Alpine: Alpine) {
       } catch {
         return false;
       }
+    };
+
+    /** Resolve `schemaSourceHandles` / `schemaTargetHandles`, defaulting to right / left. */
+    const readHandleSides = (): { source: SchemaHandleSides; target: SchemaHandleSides } => {
+      let cfg: Record<string, unknown> | undefined;
+      try {
+        const canvasEl = host.closest('.flow-container') as HTMLElement | null;
+        cfg = canvasEl ? (Alpine as any).$data?.(canvasEl)?._config : undefined;
+      } catch {
+        cfg = undefined;
+      }
+      return {
+        source: handleSides(cfg?.schemaSourceHandles, 'right'),
+        target: handleSides(cfg?.schemaTargetHandles, 'left'),
+      };
     };
 
     /**
@@ -462,6 +505,7 @@ export function registerFlowSchemaDirective(Alpine: Alpine) {
 
       const rowsReorderable = readRowsReorderable();
       const keyboardNav = readKeyboardNav();
+      const sides = readHandleSides();
 
       // ── Reconcile rows keyed by field.name ──
       // 1. Create missing rows / update surviving rows in place.
@@ -474,7 +518,7 @@ export function registerFlowSchemaDirective(Alpine: Alpine) {
           classifyRow(existing, field, false);
           decorateRow(existing, field, false);
         } else {
-          const row = renderRow(field, nodeId, rowsReorderable, keyboardNav);
+          const row = renderRow(field, nodeId, rowsReorderable, keyboardNav, sides);
           rowByName.set(field.name, row);
           bodyEl!.appendChild(row);
           // Activate x-flow-handle + x-flow-row-select on this one new row.
@@ -598,6 +642,7 @@ export function registerFlowSchemaDirective(Alpine: Alpine) {
       nodeId: string,
       rowsReorderable: boolean,
       keyboardNav: boolean,
+      sides: { source: SchemaHandleSides; target: SchemaHandleSides },
     ): HTMLElement => {
       const row = document.createElement('div');
       row.className = 'flow-schema-row';
@@ -688,6 +733,11 @@ export function registerFlowSchemaDirective(Alpine: Alpine) {
         'flow-schema-handle flow-schema-handle--source flow-schema-handle--mirror';
       mirrorSource.setAttribute('x-flow-handle:source.left', JSON.stringify(field.name));
       row.appendChild(mirrorSource);
+
+      // Which of each pair is live: `schemaSourceHandles` / `schemaTargetHandles`.
+      // Interaction only — all four stay in the layout for edge geometry.
+      applyHandleSides(source, mirrorSource, sides.source, 'right');
+      applyHandleSides(target, mirrorTarget, sides.target, 'left');
 
       return row;
     };
