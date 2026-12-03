@@ -1532,44 +1532,46 @@
   border-radius: 0.25rem;
 }
 
-/* Handles hang on the row's outer edges. */
+/* Handles hang on the row's outer edges, centred ON the edge — the point the
+   state-derived edge geometry (computeSchemaHandlePoint) ends every edge at.
+   Keyed by side, so the real handle and the mirror on a side share one spot.
+   A translate rather than the generic `.flow-handle` `-5px` offset, which only
+   centres the dot under `content-box` and is 1px out under a host's
+   `border-box` reset. The attribute selector out-ranks the generic position
+   rules; the active rules keep the grow-on-snap scale. */
 .flow-schema-handle {
   position: absolute;
   top: 50%;
-  transform: translateY(-50%);
 }
 
-.flow-schema-handle--target {
+.flow-schema-handle[data-flow-handle-position="left"] {
   left: 0;
+  right: auto;
   transform: translate(-50%, -50%);
 }
 
-.flow-schema-handle--source {
-  right: 0;
-  transform: translate(50%, -50%);
-}
-
-/* Mirror handles — opposite-side phantom copies of each row's target/source
-   handles so edges can route to the geometrically closest side. Invisible
-   and non-interactive; only present so getBoundingClientRect returns a
-   measurable position for the edge-geometry picker. */
-.flow-schema-handle--mirror {
-  visibility: hidden;
-  pointer-events: none;
-}
-
-/* Mirror-target sits on the RIGHT (opposite its real target, which is left). */
-.flow-schema-handle--target.flow-schema-handle--mirror {
+.flow-schema-handle[data-flow-handle-position="right"] {
   left: auto;
   right: 0;
   transform: translate(50%, -50%);
 }
 
-/* Mirror-source sits on the LEFT (opposite its real source, which is right). */
-.flow-schema-handle--source.flow-schema-handle--mirror {
-  left: 0;
-  right: auto;
-  transform: translate(-50%, -50%);
+.flow-schema-handle.flow-handle-active[data-flow-handle-position="left"] {
+  transform: translate(-50%, -50%) scale(1.5);
+}
+
+.flow-schema-handle.flow-handle-active[data-flow-handle-position="right"] {
+  transform: translate(50%, -50%) scale(1.5);
+}
+
+/* Mirror handles — opposite-side copies of each row's target/source handles
+   (the target mirror on the right, the source mirror on the left) so edges can
+   route to the geometrically closest side. Invisible and non-interactive by
+   default; only present so getBoundingClientRect returns a measurable
+   position for the edge-geometry picker. */
+.flow-schema-handle--mirror {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* schemaSourceHandles / schemaTargetHandles: a mirror on a side the option
@@ -1585,11 +1587,20 @@
   pointer-events: none;
 }
 
+/* The live target mirror (right) sits on top of the real source, and a press
+   there starts a connection through that source (or reconnects an edge already
+   ending on the target), so it wears the source's connect cursor. Not when the
+   source beside it is switched off: then the pip is a plain target. Row DOM
+   order is real target, real source, mirror target, mirror source. */
+.flow-schema-handle--source:not(.flow-schema-handle--off) ~ .flow-schema-handle--target.flow-schema-handle--live {
+  cursor: crosshair;
+}
+
 /* A live mirror shares its spot with the other type's real handle. While a
    connection is in progress the target sits on top, so a drop or a
-   click-to-connect lands on it. */
+   click-to-connect lands on it. One above `.flow-handle`'s z-index of 10. */
 .flow-connecting .flow-schema-handle--target {
-  z-index: 1;
+  z-index: 11;
 }
 
 /* ----------------------------------------------------------------------------
