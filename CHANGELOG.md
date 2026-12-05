@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.5-alpha — unreleased
+## v0.2.5-alpha — 2026-12-05
 
 ### Fixed — type declarations resolve under `moduleResolution: node16` / `nodenext`
 
