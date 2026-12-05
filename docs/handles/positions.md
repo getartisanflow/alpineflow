@@ -355,6 +355,12 @@ When omitted, edges connect to the first handle of the matching type. When speci
 
 This pattern is the foundation for building data-flow editors, pipeline builders, and any diagram where nodes have distinct input/output ports.
 
+#### The same name on more than one handle
+
+You can give two handles of the same type the same name, for example one on each side of the node, so an edge can leave from either side. The edge attaches to whichever of them is closest to the other end, and switches sides as the nodes move.
+
+If every handle with that name is hidden with `display: none` (a collapsed section, `x-show`, `handles: 'hidden'`), there is no position to measure. The edge then attaches to the one whose `position` faces the other end, allowing for corner positions and node rotation. If the whole node is hidden (viewport culling, a hidden tab), it uses the first matching handle in the DOM.
+
 ### Hidden modifier
 
 The `.hidden` modifier hides the handle visually while keeping it functional:
