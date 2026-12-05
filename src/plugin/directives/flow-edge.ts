@@ -150,6 +150,14 @@ function rectCenter(r: DOMRect): XYPosition {
  * whichever side is physically closer, avoiding edges that jump to the
  * far side of the node when the source is repositioned.
  *
+ * When every candidate measures 0×0 (hidden with `display:none`, e.g. a
+ * collapsed node body), distances can't tell them apart. Then the handle whose
+ * declared position (rotated by `rotation`) faces `opposingCenter` from
+ * `nodeEl`'s center wins, so the edge still lands on the near side instead of
+ * whichever comes first in the DOM. If the node itself has no layout either
+ * (viewport-culled, inside a hidden tab) there is no center to measure from,
+ * so the first match wins, the same degradation the schema fast path matches.
+ *
  * NOTE: `opposingCenter` is expected in SCREEN coordinates (from a
  * `getBoundingClientRect` center), matching the space the handle rects
  * live in here. When it's not available, falls back to the first match.
@@ -157,14 +165,23 @@ function rectCenter(r: DOMRect): XYPosition {
 function pickClosestHandle(
   handles: NodeListOf<Element> | Element[],
   opposingCenter: XYPosition | undefined,
+  nodeEl?: Element | null,
+  rotation?: number,
 ): Element | null {
   const list = Array.from(handles);
   if (list.length === 0) return null;
   if (list.length === 1 || !opposingCenter) return list[0];
+  const rects = list.map((h) => (h as HTMLElement).getBoundingClientRect());
+  if (nodeEl && rects.every(hasNoLayoutBox)) {
+    const nodeRect = nodeEl.getBoundingClientRect();
+    if (hasNoLayoutBox(nodeRect)) return list[0];
+    return pickFacingHandle(list, rectCenter(nodeRect), opposingCenter, rotation);
+  }
   let best: Element | null = null;
   let bestDist = Infinity;
-  for (const h of list) {
-    const r = (h as HTMLElement).getBoundingClientRect();
+  for (let i = 0; i < list.length; i++) {
+    const h = list[i];
+    const r = rects[i];
     const cx = (r.left + r.right) / 2;
     const cy = (r.top + r.bottom) / 2;
     const dx = cx - opposingCenter.x;
@@ -172,6 +189,46 @@ function pickClosestHandle(
     const d2 = dx * dx + dy * dy;
     if (d2 < bestDist) {
       bestDist = d2;
+      best = h;
+    }
+  }
+  return best;
+}
+
+/** A rect from a `display:none` element (or one with no box at all). */
+function hasNoLayoutBox(r: DOMRect): boolean {
+  return r.width === 0 && r.height === 0;
+}
+
+/**
+ * The handle whose declared side, rotated by the node's `rotation`, points most
+ * toward `opposingCenter` as seen from `nodeCenter`. Handles with no (or an
+ * unknown) position never win over one that has a position. Strict `>` keeps the
+ * first in DOM order on a tie, the same tie-break as the distance path (and
+ * `schemaHandleSide`).
+ */
+function pickFacingHandle(
+  list: Element[],
+  nodeCenter: XYPosition,
+  opposingCenter: XYPosition,
+  rotation?: number,
+): Element {
+  const dx = opposingCenter.x - nodeCenter.x;
+  const dy = opposingCenter.y - nodeCenter.y;
+  const rad = ((rotation ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  let best = list[0];
+  let bestScore = -Infinity;
+  for (const h of list) {
+    const position = h.getAttribute('data-flow-handle-position') as HandlePosition | null;
+    const dir = position ? getHandleOutwardDirection(position) : undefined;
+    // Same rotation as rotateHandlePos: declared side → world (screen) direction.
+    const score = dir
+      ? (dir.x * cos - dir.y * sin) * dx + (dir.x * sin + dir.y * cos) * dy
+      : -Infinity;
+    if (score > bestScore) {
+      bestScore = score;
       best = h;
     }
   }
@@ -208,12 +265,12 @@ export function resolveHandlePosition(
       const typed = nodeEl.querySelectorAll(
         `[data-flow-handle-id="${CSS.escape(handleId)}"][data-flow-handle-type="${handleType}"]`,
       );
-      let handleEl = pickClosestHandle(typed, opposingCenter);
+      let handleEl = pickClosestHandle(typed, opposingCenter, nodeEl, node?.rotation);
       if (!handleEl) {
         const untyped = nodeEl.querySelectorAll(
           `[data-flow-handle-id="${CSS.escape(handleId)}"]`,
         );
-        handleEl = pickClosestHandle(untyped, opposingCenter);
+        handleEl = pickClosestHandle(untyped, opposingCenter, nodeEl, node?.rotation);
       }
       if (handleEl) {
         return (handleEl.getAttribute('data-flow-handle-position') as HandlePosition)
