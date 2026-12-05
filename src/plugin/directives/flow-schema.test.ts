@@ -4,6 +4,7 @@ import Alpine from 'alpinejs';
 import { registerFlowSchemaDirective } from './flow-schema';
 import { registerFlowHandleDirective } from './flow-handle';
 import { registerFlowNodeDirective } from './flow-node';
+import { registerFlowHandleConnectableDirective } from './flow-handle-connectable';
 import type { FlowCanvasConfig } from '../../core/types';
 
 /**
@@ -1388,6 +1389,103 @@ describe('x-flow-schema directive', () => {
         expect(target.querySelector('.flow-schema-header')?.classList.contains('hd')).toBe(false);
         expect(target.querySelector('.flow-schema-body')?.classList.contains('bd')).toBe(false);
       });
+    });
+  });
+
+  // ── Handle sides (schemaSourceHandles / schemaTargetHandles) ──────────────
+  // Which of each row's real + mirror handles is live. Interaction only: all
+  // four handles are always stamped and keep their positions, so edge geometry
+  // can still pick the nearer side whatever the options say. A handle on a side
+  // the option leaves out is switched off with x-flow-handle-connectable.
+  describe('handle sides', () => {
+    beforeEach(() => {
+      registerFlowHandleConnectableDirective(Alpine);
+    });
+
+    function mountSides(config: Partial<FlowCanvasConfig>) {
+      clearChildren(document.body);
+      const container = document.createElement('div');
+      container.classList.add('flow-container');
+      (window as any).__decoratorScope = () => ({
+        _schemaMetrics: null,
+        viewport: { zoom: 1 },
+        _config: config,
+        node: { id: 't', data: { label: 'User', fields: [{ name: 'id', type: 'uuid' }] } },
+      });
+      container.setAttribute('x-data', '__decoratorScope()');
+      const host = document.createElement('div');
+      host.setAttribute('x-flow-schema', '');
+      host.className = 'flow-node';
+      host.setAttribute('data-flow-node-id', 't');
+      container.appendChild(host);
+      document.body.appendChild(container);
+      Alpine.initTree(container);
+      mountedTrees.push(container);
+      const row = host.querySelector('.flow-schema-row')!;
+      const pick = (sel: string) => row.querySelector(sel) as HTMLElement;
+      const handles = {
+        target: pick('.flow-schema-handle--target:not(.flow-schema-handle--mirror)'),
+        source: pick('.flow-schema-handle--source:not(.flow-schema-handle--mirror)'),
+        mirrorTarget: pick('.flow-schema-handle--target.flow-schema-handle--mirror'),
+        mirrorSource: pick('.flow-schema-handle--source.flow-schema-handle--mirror'),
+      };
+      // live / off per handle — a compact picture of the row.
+      const state = Object.fromEntries(
+        Object.entries(handles).map(([k, el]) => [
+          k,
+          [
+            el.classList.contains('flow-schema-handle--live') ? 'live' : '',
+            el.classList.contains('flow-schema-handle--off') ? 'off' : '',
+          ].filter(Boolean).join(' '),
+        ]),
+      );
+      return { handles, state };
+    }
+
+    it("defaults to today's row: source right, target left, mirrors inert", () => {
+      const { state } = mountSides({});
+      expect(state).toEqual({ target: '', source: '', mirrorTarget: '', mirrorSource: '' });
+    });
+
+    it("'both' makes the mirrors live and leaves the real handles on", () => {
+      const { state } = mountSides({ schemaSourceHandles: 'both', schemaTargetHandles: 'both' });
+      expect(state).toEqual({ target: '', source: '', mirrorTarget: 'live', mirrorSource: 'live' });
+    });
+
+    it("'left' sources / 'right' targets swap sides: mirrors live, real handles off", () => {
+      const { state } = mountSides({ schemaSourceHandles: 'left', schemaTargetHandles: 'right' });
+      expect(state).toEqual({ target: 'off', source: 'off', mirrorTarget: 'live', mirrorSource: 'live' });
+    });
+
+    it('sets each option independently', () => {
+      const { state } = mountSides({ schemaSourceHandles: 'both' });
+      expect(state).toEqual({ target: '', source: '', mirrorTarget: '', mirrorSource: 'live' });
+    });
+
+    it('treats an unknown value as the default', () => {
+      const { state } = mountSides({ schemaSourceHandles: 'up' as any, schemaTargetHandles: 'down' as any });
+      expect(state).toEqual({ target: '', source: '', mirrorTarget: '', mirrorSource: '' });
+    });
+
+    it('switches an off handle off for connecting too, not just visually', () => {
+      // Drop snapping finds handles by distance, not by pointer, so hiding is not
+      // enough — the off handle must refuse to start or end a connection.
+      const { handles } = mountSides({ schemaSourceHandles: 'left', schemaTargetHandles: 'right' });
+      expect(handles.source._flowHandleConnectableStart).toBe(false);
+      expect(handles.source._flowHandleConnectableEnd).toBe(false);
+      expect(handles.target._flowHandleConnectableStart).toBe(false);
+      expect(handles.target._flowHandleConnectableEnd).toBe(false);
+      expect(handles.mirrorSource._flowHandleConnectableStart).toBeUndefined();
+      expect(handles.mirrorTarget._flowHandleConnectableEnd).toBeUndefined();
+    });
+
+    it("keeps every handle's id and position whatever the options", () => {
+      const { handles } = mountSides({ schemaSourceHandles: 'left', schemaTargetHandles: 'both' });
+      expect(handles.target.dataset.flowHandlePosition).toBe('left');
+      expect(handles.source.dataset.flowHandlePosition).toBe('right');
+      expect(handles.mirrorSource.dataset.flowHandlePosition).toBe('left');
+      expect(handles.mirrorTarget.dataset.flowHandlePosition).toBe('right');
+      for (const el of Object.values(handles)) expect(el.dataset.flowHandleId).toBe('id');
     });
   });
 });

@@ -491,6 +491,9 @@ export interface HandleConfig {
   id?: string;
 }
 
+/** Sides of a schema row a handle type is live on. */
+export type SchemaHandleSides = 'left' | 'right' | 'both';
+
 // ─── Connection (in-progress edge) ──────────────────────────────────────────
 
 export interface Connection {
@@ -1693,6 +1696,12 @@ export interface FlowCanvasConfig {
    * See {@link SchemaRowClassResolver}. No-op unless the schema addon is registered.
    */
   schemaRowClass?: SchemaRowClassResolver;
+
+  /** Sides of a schema row a connection can start from. Default `'right'`. */
+  schemaSourceHandles?: SchemaHandleSides;
+
+  /** Sides of a schema row a connection can be dropped on. Default `'left'`. */
+  schemaTargetHandles?: SchemaHandleSides;
 
   /**
    * Resolve CSS classes to apply to a schema node, as a pure function of the node
