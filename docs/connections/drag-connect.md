@@ -191,6 +191,8 @@ Drag existing edge endpoints to reconnect them to different handles.
 | `edgesReconnectable` | `boolean` | `true` | Global toggle for edge reconnection. |
 | `reconnectSnapRadius` | `number` | `10` | Proximity radius in flow pixels for detecting endpoint hover. |
 
+When several edges end at the same handle, their ends overlap. A press there picks up the **selected** edge if one of them is selected, and otherwise the edge drawn on top.
+
 Try dragging either end of the edge to reconnect it to a different node:
 
 ::demo
