@@ -41,7 +41,8 @@ export function registerFlowViewportDirective(Alpine: Alpine) {
       } else {
         canvas._viewportEl = el;
       }
-      const vp = canvas.viewport;
+      // Live viewport first: the reactive `viewport` lags a frame behind d3.
+      const vp = canvas._viewportLive ?? canvas.viewport;
       if (vp) {
         el.style.transform = `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})`;
       }

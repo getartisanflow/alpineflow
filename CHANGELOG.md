@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.6-alpha — unreleased
+
+### Fixed — `fitViewOnInit` could leave the canvas drawn at the old viewport
+
+Since v0.2.1-alpha, viewport updates reach the reactive `viewport` one frame after the canvas transform. A deferred write during canvas start-up read that lagging value, so when `fitViewOnInit` fitted the view first, the canvas could be redrawn at the pre-fit viewport (usually `0, 0` at zoom 1). `viewport` and the `viewport-change` event still reported the fitted values. Both start-up writes now use the live viewport, so the canvas shows what `viewport` says.
+
+### Tests
+
+- The browser suite runs green again: the fitView centring test caught the bug above, and the workflow add-on test now registers the add-on with Alpine (its `$workflowRun` magic needs it) and expects the documented `skipped` state on an untaken branch.
+
 ## v0.2.5-alpha — 2026-12-05
 
 ### Fixed — type declarations resolve under `moduleResolution: node16` / `nodenext`

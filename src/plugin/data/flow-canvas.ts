@@ -1437,7 +1437,9 @@ export function registerFlowCanvas(Alpine: Alpine) {
           this._viewportEl = this._container?.querySelector('.flow-viewport') as HTMLElement | null;
         }
         if (this._viewportEl) {
-          const vp = this.viewport;
+          // Live viewport: the reactive `viewport` lags a frame behind d3, and a
+          // fitViewOnInit can already have moved it by the time this tick runs.
+          const vp = this._viewportLive ?? this.viewport;
           this._viewportEl.style.transform = `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})`;
         }
       });

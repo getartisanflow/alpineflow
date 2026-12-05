@@ -14,16 +14,16 @@
  * registered once intentionally and remains valid for the entire suite.
  */
 import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
+import Alpine from 'alpinejs';
 import { mountCanvas, unmountAll, nextFrame } from './helpers/mount';
 import AlpineFlowWorkflow from '../../src/workflow/index';
 
 describe('workflow addon — end-to-end', () => {
     beforeAll(() => {
-        // AlpineFlowWorkflow only calls registerAddon('workflow', {...}) —
-        // the Alpine argument is accepted but not used. Calling it here ensures
-        // the workflow setup callback is in the global registry before the first
-        // mountCanvas() runs.
-        AlpineFlowWorkflow(undefined as any);
+        // Registers the workflow setup callback in the global registry before the
+        // first mountCanvas() runs, plus the $workflowRun magic, which needs the
+        // real Alpine instance (the one the mount helper starts).
+        AlpineFlowWorkflow(Alpine);
     });
 
     afterEach(() => unmountAll());
@@ -91,8 +91,9 @@ describe('workflow addon — end-to-end', () => {
         await handle.finished;
 
         expect(flow.nodes.find((n: any) => n.id === 'annual')!.runState).toBe('completed');
-        // The 'monthly' branch was not taken — its runState remains unset
-        expect(flow.nodes.find((n: any) => n.id === 'monthly')!.runState).toBeUndefined();
+        // The 'monthly' branch was not taken, so the run's auto-skip marks it
+        // 'skipped' when it finishes (docs/addons/workflow.md).
+        expect(flow.nodes.find((n: any) => n.id === 'monthly')!.runState).toBe('skipped');
     });
 
     it('fires sendParticle on traversed edges when particleOnEdges is true', async () => {
