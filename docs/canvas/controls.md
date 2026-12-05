@@ -102,6 +102,8 @@ Controls stack vertically by default. Switch to horizontal layout:
 
 ### Animation
 
+The zoom-in and zoom-out buttons zoom about the centre of the canvas: whatever is in the middle of the view stays there, during the animation too.
+
 By default the zoom-in, zoom-out, and fit-view buttons snap the viewport instantly. Set `controlsDuration` (in milliseconds) to animate the move instead, so the buttons glide the same way a double-click zoom or a layout does:
 
 ```html

@@ -20,6 +20,21 @@ import { toAbsoluteNodes } from '../../core/sub-flow';
 import { ZOOM_STEP_FACTOR, DEFAULT_FIT_PADDING } from '../../core/constants';
 import { debug } from '../../core/debug';
 
+/**
+ * The viewport at `zoom` that keeps the flow point under the container centre
+ * fixed, so stepped zooms (controls, `$flow`, server calls) don't pivot on the
+ * flow origin. Without a mounted container, or with one that has no size
+ * (inside a hidden tab or collapsed panel), there is no centre, so x/y are kept.
+ */
+function zoomAboutCentre(ctx: CanvasContext, vp: Viewport, zoom: number): Viewport {
+  const el = ctx._container;
+  if (!el || el.clientWidth === 0 || el.clientHeight === 0) return { ...vp, zoom };
+  const k = zoom / vp.zoom;
+  const cx = el.clientWidth / 2;
+  const cy = el.clientHeight / 2;
+  return { x: cx - (cx - vp.x) * k, y: cy - (cy - vp.y) * k, zoom };
+}
+
 export function createViewportMixin(ctx: CanvasContext) {
   return {
     // ── Coordinate Transforms ─────────────────────────────────────────────
@@ -206,7 +221,7 @@ export function createViewportMixin(ctx: CanvasContext) {
     },
 
     /**
-     * Zoom in by `ZOOM_STEP_FACTOR`, clamped to `maxZoom`.
+     * Zoom in by `ZOOM_STEP_FACTOR` about the container centre, clamped to `maxZoom`.
      */
     zoomIn(options?: { duration?: number }): void {
       // Base off the live viewport: reactive `viewport` settles a frame late, so
@@ -215,18 +230,18 @@ export function createViewportMixin(ctx: CanvasContext) {
       const maxZoom = ctx._config.maxZoom ?? 2;
       const newZoom = Math.min(vp.zoom * ZOOM_STEP_FACTOR, maxZoom);
       debug('viewport', 'zoomIn', { from: vp.zoom, to: newZoom });
-      ctx._panZoom?.setViewport({ ...vp, zoom: newZoom }, options);
+      ctx._panZoom?.setViewport(zoomAboutCentre(ctx, vp, newZoom), options);
     },
 
     /**
-     * Zoom out by `ZOOM_STEP_FACTOR`, clamped to `minZoom`.
+     * Zoom out by `ZOOM_STEP_FACTOR` about the container centre, clamped to `minZoom`.
      */
     zoomOut(options?: { duration?: number }): void {
       const vp = ctx._viewportLive ?? ctx.viewport;
       const minZoom = ctx._config.minZoom ?? 0.5;
       const newZoom = Math.max(vp.zoom / ZOOM_STEP_FACTOR, minZoom);
       debug('viewport', 'zoomOut', { from: vp.zoom, to: newZoom });
-      ctx._panZoom?.setViewport({ ...vp, zoom: newZoom }, options);
+      ctx._panZoom?.setViewport(zoomAboutCentre(ctx, vp, newZoom), options);
     },
 
     /**

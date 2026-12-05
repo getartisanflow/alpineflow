@@ -21,7 +21,7 @@ $flow.zoomIn(options?: { duration?: number }): void
 $flow.zoomOut(options?: { duration?: number }): void
 ```
 
-Zoom in or out by a step factor, clamped to `minZoom`/`maxZoom`.
+Zoom in or out by a step factor, clamped to `minZoom`/`maxZoom`. The zoom pivots on the centre of the canvas container: whatever is in the middle of the view stays there. The built-in controls panel's +/− buttons use these methods.
 
 ### setCenter
 
