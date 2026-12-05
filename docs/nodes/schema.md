@@ -122,6 +122,8 @@ An edge between two schema nodes specifies which field on each side it attaches 
 
 Users drag from a row's right-edge handle to another row's left-edge handle — AlpineFlow records `sourceHandle` / `targetHandle` from the handle ids automatically.
 
+Each row also has an invisible mirror of both handles on its opposite side, so an edge attaches on whichever side faces the other table. A table placed to the right of the one it references connects from its left edge, without looping around. This also holds while the row is hidden (a collapsed body, the condensed view). See [The same name on more than one handle](../handles/positions.md#the-same-name-on-more-than-one-handle).
+
 ::demo
 ```html
 <div x-data="flowCanvas({
