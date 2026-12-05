@@ -663,6 +663,15 @@
 .flow-connecting .flow-handle-target.flow-handle-invalid {
     outline-color: var(--flow-handle-invalid-bg);
 }
+/* Moving an edge's SOURCE end: the source handles are the drop targets. */
+.flow-reconnecting-source .flow-handle-source {
+    outline: 2px solid var(--flow-accent-color, #3b82f6);
+    outline-offset: 2px;
+    border-radius: 50%;
+}
+.flow-reconnecting-source .flow-handle-source.flow-handle-invalid {
+    outline-color: var(--flow-handle-invalid-bg);
+}
 .flow-row-selected {
     background: var(--flow-row-selected-bg, rgba(59, 130, 246, 0.1));
     outline: 1px solid var(--flow-row-selected-border-color, #3b82f6);

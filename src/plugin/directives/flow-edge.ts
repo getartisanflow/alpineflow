@@ -18,7 +18,7 @@ import { DEFAULT_NODE_WIDTH, DEFAULT_NODE_HEIGHT } from '../../core/geometry';
 import { normalizeMarker, getMarkerId } from '../../core/markers';
 import { isConnectable } from '../../core/node-flags';
 import { isEdgeSelectable } from '../../core/edge-flags';
-import { applyValidationClasses, clearValidationClasses, applyReconnectValidation, setDragLineValidating } from './flow-handle';
+import { applyValidationClasses, applySourceValidationClasses, clearValidationClasses, applyReconnectValidation, setDragLineValidating } from './flow-handle';
 import {
   createConnectionLine,
   findSnapTarget,
@@ -1029,6 +1029,8 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
 
           if (draggedEnd === 'target') {
             applyValidationClasses(containerEl, edge.source, edge.sourceHandle ?? 'source', canvas, edge.id);
+          } else {
+            applySourceValidationClasses(containerEl, edge.target, edge.targetHandle, canvas, edge.id);
           }
         };
 

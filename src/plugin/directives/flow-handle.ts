@@ -319,17 +319,64 @@ export function legacyApplyValidationClasses(
 }
 
 /**
- * Remove .flow-handle-valid / .flow-handle-invalid from all target handles, and
- * `.flow-connecting` from the container that revealed them. Every path that ends
- * a connect gesture already calls this, which is what makes it the one place the
- * flag can be dropped from.
+ * The SOURCE-end counterpart of `applyValidationClasses`: while an edge's source
+ * end is being moved, source handles are the drop targets. Marks each one
+ * `.flow-handle-valid` / `.flow-handle-invalid` (plus `.flow-handle-limit-reached`)
+ * for a connection from it to the edge's fixed target, with the same checks a
+ * reconnect gets on drop. Raises `.flow-reconnecting-source` on the container —
+ * not `.flow-connecting`, so target handles stay unringed for this gesture.
+ * Cleared by `clearValidationClasses`.
+ */
+export function applySourceValidationClasses(
+  containerEl: HTMLElement,
+  targetNodeId: string,
+  targetHandleId: string | undefined,
+  canvas: any,
+  excludeEdgeId?: string,
+): void {
+  containerEl.classList.add('flow-reconnecting-source');
+  const edges = excludeEdgeId
+    ? (canvas.edges as FlowEdge[]).filter(e => e.id !== excludeEdgeId)
+    : canvas.edges;
+  for (const el of containerEl.querySelectorAll<HTMLElement>('[data-flow-handle-type="source"]')) {
+    const sourceNodeId = (el.closest('[x-flow-node]') as HTMLElement | null)?.dataset.flowNodeId;
+    if (!sourceNodeId) continue;
+    let valid = el[HANDLE_CONNECTABLE_START_KEY] !== false;
+    let limitHit = false;
+    if (valid) {
+      const connection: Connection = {
+        source: sourceNodeId,
+        sourceHandle: el.dataset.flowHandleId ?? 'source',
+        target: targetNodeId,
+        targetHandle: targetHandleId,
+      };
+      const sourceNode = canvas.getNode(sourceNodeId);
+      const builtInValid = sourceNode?.connectable !== false
+        && isValidConnection(connection, edges, { preventCycles: canvas._config?.preventCycles })
+        && checkConnectionRules(connection, canvas._config?.connectionRules, canvas._nodeMap);
+      const limitValid = builtInValid && checkHandleLimits(containerEl, connection, edges);
+      valid = limitValid && runHandleValidators(containerEl, connection)
+        && (!canvas._config?.isValidConnection || canvas._config.isValidConnection(connection));
+      limitHit = builtInValid && !limitValid;
+    }
+    el.classList.toggle('flow-handle-valid', valid);
+    el.classList.toggle('flow-handle-invalid', !valid);
+    el.classList.toggle('flow-handle-limit-reached', limitHit);
+  }
+}
+
+/**
+ * Remove .flow-handle-valid / .flow-handle-invalid from all handles, and
+ * `.flow-connecting` / `.flow-reconnecting-source` from the container that
+ * revealed them. Every path that ends a connect or reconnect gesture already
+ * calls this, which is what makes it the one place the flags can be dropped from.
  */
 export function clearValidationClasses(containerEl: HTMLElement): void {
-  containerEl.classList.remove('flow-connecting');
+  containerEl.classList.remove('flow-connecting', 'flow-reconnecting-source');
 
-  const targetHandles = containerEl.querySelectorAll('[data-flow-handle-type="target"]');
-  for (const targetEl of targetHandles) {
-    (targetEl as HTMLElement).classList.remove('flow-handle-valid', 'flow-handle-invalid', 'flow-handle-limit-reached');
+  const handles = containerEl.querySelectorAll('[data-flow-handle-type]');
+  for (const handleEl of handles) {
+    (handleEl as HTMLElement).classList.remove('flow-handle-valid', 'flow-handle-invalid', 'flow-handle-limit-reached');
   }
 }
 
