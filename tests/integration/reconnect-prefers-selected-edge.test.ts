@@ -28,6 +28,7 @@ type EdgeSeed = { id: string; source: string; selected?: boolean };
  * order, so the LAST one is on top where their ends overlap.
  */
 async function mount(seeds: EdgeSeed[]) {
+    const clicked: string[] = [];
     const { canvas, flow, scope } = await mountCanvas({
         nodes: [
             { id: 'a', position: { x: 20, y: 20 }, data: { label: 'A' } },
@@ -37,6 +38,7 @@ async function mount(seeds: EdgeSeed[]) {
             { id: 'd', position: { x: 20, y: 380 }, data: { label: 'D' } },
         ],
         edges: seeds.map(s => ({ id: s.id, source: s.source, target: 't', selected: s.selected })),
+        onEdgeClick: ({ edge }: any) => clicked.push(edge.id),
     });
     // Selected the way a click leaves it: the flag on the edge AND the canvas's
     // selection set (which deselectAll clears).
@@ -69,24 +71,25 @@ async function mount(seeds: EdgeSeed[]) {
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     };
 
-    const ev = (type: string, p: { x: number; y: number }) =>
-        new PointerEvent(type, { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, button: 0, pointerId: 1, isPrimary: true });
-    const press = async (p: { x: number; y: number }) => {
-        document.elementFromPoint(p.x, p.y)!.dispatchEvent(ev('pointerdown', p));
+    const ev = (type: string, p: { x: number; y: number }, shiftKey = false) =>
+        new PointerEvent(type, { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, button: 0, pointerId: 1, isPrimary: true, shiftKey });
+    const press = async (p: { x: number; y: number }, shiftKey = false) => {
+        document.elementFromPoint(p.x, p.y)!.dispatchEvent(ev('pointerdown', p, shiftKey));
     };
     const move = async (p: { x: number; y: number }) => {
         document.dispatchEvent(ev('pointermove', p));
         await nextFrame(2);
     };
-    const release = async (p: { x: number; y: number }) => {
-        document.dispatchEvent(ev('pointerup', p));
+    const release = async (p: { x: number; y: number }, shiftKey = false) => {
+        document.dispatchEvent(ev('pointerup', p, shiftKey));
         await nextFrame(3);
     };
     const reconnecting = () =>
         [...canvas.querySelectorAll('[data-flow-edge-id].flow-edge-reconnecting')].map(e => e.getAttribute('data-flow-edge-id'));
     const targets = () => Object.fromEntries(flow.edges.map((e: any) => [e.id, e.target]));
+    const selectedIds = () => flow.edges.filter((e: any) => e.selected).map((e: any) => e.id).sort();
 
-    return { canvas, flow, edgeIdAt, nearTargetEnd, midpoint, targetHandleOf, press, move, release, reconnecting, targets };
+    return { canvas, flow, clicked, selectedIds, edgeIdAt, nearTargetEnd, midpoint, targetHandleOf, press, move, release, reconnecting, targets };
 }
 
 const offCanvas = { x: 2, y: 2 };
@@ -206,5 +209,67 @@ describe('reconnect: a press near a shared end prefers the selected edge', () =>
         await t.release(p);
         const selected = t.flow.edges.filter((e: any) => e.selected).map((e: any) => e.id);
         expect(selected).toEqual(['e-c']);
+    });
+    it('a plain click near the shared end selects the edge clicked, not the selected one', async () => {
+        const t = await mount([
+            { id: 'e-a', source: 'a', selected: true },
+            { id: 'e-b', source: 'b' },
+            { id: 'e-c', source: 'c' },
+        ]);
+        const p = t.nearTargetEnd('e-c');
+        const top = t.edgeIdAt(p.x, p.y);
+        expect(top).not.toBe('e-a');
+        await t.press(p);
+        await t.release(p);
+        expect(t.clicked).toEqual([top]);
+        expect(t.selectedIds()).toEqual([top]);
+        expect(t.reconnecting()).toEqual([]);
+    });
+
+    it('a shift-click near the shared end adds the edge clicked to the selection', async () => {
+        const t = await mount([
+            { id: 'e-a', source: 'a', selected: true },
+            { id: 'e-b', source: 'b' },
+            { id: 'e-c', source: 'c' },
+        ]);
+        const p = t.nearTargetEnd('e-c');
+        const top = t.edgeIdAt(p.x, p.y)!;
+        await t.press(p, true);
+        await t.release(p, true);
+        expect(t.clicked).toEqual([top]);
+        expect(t.selectedIds()).toEqual(['e-a', top].sort());
+    });
+
+    it('a selected edge that is hidden does not take the press', async () => {
+        const t = await mount([
+            { id: 'e-a', source: 'a', selected: true },
+            { id: 'e-b', source: 'b' },
+            { id: 'e-c', source: 'c' },
+        ]);
+        const p = t.nearTargetEnd('e-c');
+        t.flow.edges.find((e: any) => e.id === 'e-a').hidden = true;
+        await nextFrame(3);
+        const top = t.edgeIdAt(p.x, p.y);
+        await t.press(p);
+        await t.move({ x: p.x + 40, y: p.y + 40 });
+        expect(t.reconnecting()).toEqual([top]);
+        await t.release(offCanvas);
+        expect(t.targets()['e-a']).toBe('t');
+    });
+
+    it('a selected edge whose source node is hidden does not take the press', async () => {
+        const t = await mount([
+            { id: 'e-a', source: 'a', selected: true },
+            { id: 'e-b', source: 'b' },
+            { id: 'e-c', source: 'c' },
+        ]);
+        const p = t.nearTargetEnd('e-c');
+        t.flow.nodes.find((n: any) => n.id === 'a').hidden = true;
+        await nextFrame(3);
+        const top = t.edgeIdAt(p.x, p.y);
+        await t.press(p);
+        await t.move({ x: p.x + 40, y: p.y + 40 });
+        expect(t.reconnecting()).toEqual([top]);
+        await t.release(offCanvas);
     });
 });

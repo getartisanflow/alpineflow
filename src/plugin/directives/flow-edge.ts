@@ -633,8 +633,12 @@ function isNearEndpoint(px: number, py: number, ex: number, ey: number, r: numbe
 interface EdgeEndPress {
   /** Distance (flow units) from `flowPos` to this edge's nearest reconnectable end within reach, or null. */
   endDistance(flowPos: XYPosition): number | null;
-  /** Run this edge's own pointerdown for `e`. */
-  press(e: PointerEvent): void;
+  /**
+   * Run this edge's own pointerdown for `e`. If the press ends as a click
+   * (released below the drag threshold), `onClick` handles it, so the click
+   * still lands on the edge the user pressed.
+   */
+  press(e: PointerEvent, onClick: (e: MouseEvent) => void): void;
 }
 const edgeEndPress = new WeakMap<Element, EdgeEndPress>();
 
@@ -935,6 +939,9 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
         if (!edge || !lastSrcCoords || !lastTgtCoords) return null;
         const canvas = Alpine.$data(el.closest('[x-data]') as HTMLElement);
         if (!canvas || canvas._config?.edgesReconnectable === false) return null;
+        // Hidden, collapsed-away and culled edges keep their last coords but are
+        // not on screen: flow-viewport and culling hide them via their own <svg>.
+        if (canvas._edgeSvgElements?.get(edge.id)?.style.display === 'none') return null;
         const reconnectable = edge.reconnectable ?? true;
         if (reconnectable === false) return null;
         const radius = canvas._config?.reconnectSnapRadius ?? DEFAULT_RECONNECT_SNAP_RADIUS;
@@ -951,20 +958,18 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
       };
 
       /**
-       * The selected edge (other than this one) with an end within reach of
-       * `flowPos` — the nearest, and on a tie the one on top (latest in DOM
-       * order, as the browser hit-tests). Null when there is none.
+       * The selected edge (other than `selfId`) of this canvas with an end within
+       * reach of `flowPos` — the nearest, and on a tie the later one in `edges`
+       * (drawn on top). Null when there is none.
        */
-      const selectedEdgeAtEnd = (flowPos: XYPosition, canvas: any): EdgeEndPress | null => {
-        const containerEl = el.closest('.flow-container');
-        if (!containerEl) return null;
+      const selectedEdgeAtEnd = (flowPos: XYPosition, canvas: any, selfId: string): EdgeEndPress | null => {
         let best: EdgeEndPress | null = null;
         let bestDist = Infinity;
-        for (const other of containerEl.querySelectorAll('[data-flow-edge-id]')) {
-          if (other === el) continue;
-          const hooks = edgeEndPress.get(other);
+        for (const other of canvas.edges as FlowEdge[]) {
+          if (!other.selected || other.id === selfId) continue;
+          const otherEl = canvas._edgeSvgElements?.get(other.id)?.querySelector('[data-flow-edge-id]');
+          const hooks = otherEl ? edgeEndPress.get(otherEl) : undefined;
           if (!hooks) continue;
-          if (!canvas.getEdge?.(other.getAttribute('data-flow-edge-id'))?.selected) continue;
           const d = hooks.endDistance(flowPos);
           if (d !== null && d <= bestDist) {
             best = hooks;
@@ -974,7 +979,7 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
         return best;
       };
 
-      const handlePointerDown = (e: PointerEvent) => {
+      const handlePointerDown = (e: PointerEvent, onClick: (e: MouseEvent) => void = handleEdgeClick) => {
         // Only primary button
         if (e.button !== 0) return;
         e.stopPropagation();
@@ -1011,9 +1016,9 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
           // landed on the edge drawn on top rather than the one the user
           // selected. A selected edge with an end within reach takes the press.
           if (draggedEnd && !edge.selected) {
-            const selected = selectedEdgeAtEnd(flowPos, canvas);
+            const selected = selectedEdgeAtEnd(flowPos, canvas, edge.id);
             if (selected) {
-              selected.press(e);
+              selected.press(e, handleEdgeClick);
               return;
             }
           }
@@ -1023,7 +1028,7 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
           // Not near endpoint — simple click (use pointerup-once)
           const onUp = (upE: PointerEvent) => {
             document.removeEventListener('pointerup', onUp);
-            handleEdgeClick(upE as unknown as MouseEvent);
+            onClick(upE as unknown as MouseEvent);
           };
           document.addEventListener('pointerup', onUp, { once: true });
           return;
@@ -1187,7 +1192,7 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
           if (!dragging) {
             // Below threshold — treat as click
             cleanupReconnection();
-            handleEdgeClick(upE as unknown as MouseEvent);
+            onClick(upE as unknown as MouseEvent);
             return;
           }
 
