@@ -216,6 +216,40 @@ export type Check = [FlowNode, FlowEdge, Viewport];
       .toBe("export { default } from '../src/index.js';\nexport * from '../src/index.js';\n");
   }, 60_000);
 
+  it('imports no third-party types beyond Alpine and the collab peers', () => {
+    // A consumer type-checking libraries (`skipLibCheck: false`) must install
+    // the types of every package our declarations import. Alpine's are
+    // documented; yjs and y-protocols ship their own and are only reached from
+    // the collab entry. `d3-transition` is a bare side-effect import (kept by
+    // tsc from pan-zoom.ts), which TypeScript doesn't need types for. Anything
+    // else (d3-zoom was one, #104) leaks a devDependency.
+    const imported = new Set<string>();
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.name.endsWith('.d.ts')) {
+          const source = fs.readFileSync(full, 'utf8');
+          for (const match of source.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]/g)) {
+            if (!match[1].startsWith('.')) {
+              imported.add(match[1]);
+            }
+          }
+        }
+      }
+    };
+    walk(declarationDir);
+
+    expect([...imported].sort()).toEqual([
+      '@getartisanflow/alpineflow',
+      'alpinejs',
+      'd3-transition',
+      'y-protocols/awareness',
+      'yjs',
+    ]);
+  }, 60_000);
+
   it.each([
     ['nodenext', false],
     ['nodenext', true],

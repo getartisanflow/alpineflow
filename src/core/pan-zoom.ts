@@ -90,8 +90,11 @@ export interface PanZoomOptions {
 export interface PanZoomInstance {
   /** Set viewport programmatically */
   setViewport(viewport: Partial<Viewport>, options?: { duration?: number }): void;
-  /** Get current d3 transform */
-  getTransform(): ZoomTransform;
+  /**
+   * Get the current d3 transform (translate `x`/`y`, scale `k`). Typed
+   * structurally so the published declarations don't depend on d3-zoom's types.
+   */
+  getTransform(): { x: number; y: number; k: number };
   /** Update options at runtime (e.g. toggle pannable/zoomable) */
   update(options: Partial<PanZoomOptions>): void;
   /** Clean up d3 listeners */
