@@ -624,6 +624,24 @@ function isNearEndpoint(px: number, py: number, ex: number, ey: number, r: numbe
   return Math.sqrt(dx * dx + dy * dy) <= r;
 }
 
+/**
+ * Each mounted edge's end-press hooks, keyed by its `<g>`. Lets a press that
+ * lands on one edge near a shared end hand off to a SELECTED edge ending there
+ * (see `handlePointerDown`): edges' ends overlap where they share a handle, and
+ * the browser gives the press to whichever is on top, not the one the user chose.
+ */
+interface EdgeEndPress {
+  /** Distance (flow units) from `flowPos` to this edge's nearest reconnectable end within reach, or null. */
+  endDistance(flowPos: XYPosition): number | null;
+  /**
+   * Run this edge's own pointerdown for `e`. If the press ends as a click
+   * (released below the drag threshold), `onClick` handles it, so the click
+   * still lands on the edge the user pressed.
+   */
+  press(e: PointerEvent, onClick: (e: MouseEvent) => void): void;
+}
+const edgeEndPress = new WeakMap<Element, EdgeEndPress>();
+
 /** Distance from point P to line segment AB. */
 function pointToSegmentDist(
   p: { x: number; y: number },
@@ -911,7 +929,57 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
       // ── Pointerdown: click vs. reconnection drag ──────────────
       let activeReconnectCleanup: (() => void) | null = null;
 
-      const handlePointerDown = (e: PointerEvent) => {
+      /**
+       * Distance from `flowPos` to this edge's nearest end that a press there
+       * would pick up — the same reach and reconnectable rules
+       * `handlePointerDown` applies — or null when neither end qualifies.
+       */
+      const endDistance = (flowPos: XYPosition): number | null => {
+        const edge = evaluate(expression) as FlowEdge;
+        if (!edge || !lastSrcCoords || !lastTgtCoords) return null;
+        const canvas = Alpine.$data(el.closest('[x-data]') as HTMLElement);
+        if (!canvas || canvas._config?.edgesReconnectable === false) return null;
+        // Hidden, collapsed-away and culled edges keep their last coords but are
+        // not on screen: flow-viewport and culling hide them via their own <svg>.
+        if (canvas._edgeSvgElements?.get(edge.id)?.style.display === 'none') return null;
+        const reconnectable = edge.reconnectable ?? true;
+        if (reconnectable === false) return null;
+        const radius = canvas._config?.reconnectSnapRadius ?? DEFAULT_RECONNECT_SNAP_RADIUS;
+        const dist = (p: { x: number; y: number } | null) =>
+          p ? Math.hypot(flowPos.x - p.x, flowPos.y - p.y) : Infinity;
+        let best = Infinity;
+        if (reconnectable === true || reconnectable === 'target') {
+          best = Math.min(best, dist(lastTgtCoords), dist(lastVisibleTgtCoords));
+        }
+        if (reconnectable === true || reconnectable === 'source') {
+          best = Math.min(best, dist(lastSrcCoords), dist(lastVisibleSrcCoords));
+        }
+        return best <= radius ? best : null;
+      };
+
+      /**
+       * The selected edge (other than `selfId`) of this canvas with an end within
+       * reach of `flowPos` — the nearest, and on a tie the later one in `edges`
+       * (drawn on top). Null when there is none.
+       */
+      const selectedEdgeAtEnd = (flowPos: XYPosition, canvas: any, selfId: string): EdgeEndPress | null => {
+        let best: EdgeEndPress | null = null;
+        let bestDist = Infinity;
+        for (const other of canvas.edges as FlowEdge[]) {
+          if (!other.selected || other.id === selfId) continue;
+          const otherEl = canvas._edgeSvgElements?.get(other.id)?.querySelector('[data-flow-edge-id]');
+          const hooks = otherEl ? edgeEndPress.get(otherEl) : undefined;
+          if (!hooks) continue;
+          const d = hooks.endDistance(flowPos);
+          if (d !== null && d <= bestDist) {
+            best = hooks;
+            bestDist = d;
+          }
+        }
+        return best;
+      };
+
+      const handlePointerDown = (e: PointerEvent, onClick: (e: MouseEvent) => void = handleEdgeClick) => {
         // Only primary button
         if (e.button !== 0) return;
         e.stopPropagation();
@@ -943,13 +1011,24 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
           } else if (nearSrc && (edgeReconnectable === true || edgeReconnectable === 'source')) {
             draggedEnd = 'source';
           }
+
+          // Edges sharing a handle overlap at that end, so this press may have
+          // landed on the edge drawn on top rather than the one the user
+          // selected. A selected edge with an end within reach takes the press.
+          if (draggedEnd && !edge.selected) {
+            const selected = selectedEdgeAtEnd(flowPos, canvas, edge.id);
+            if (selected) {
+              selected.press(e, handleEdgeClick);
+              return;
+            }
+          }
         }
 
         if (!draggedEnd) {
           // Not near endpoint — simple click (use pointerup-once)
           const onUp = (upE: PointerEvent) => {
             document.removeEventListener('pointerup', onUp);
-            handleEdgeClick(upE as unknown as MouseEvent);
+            onClick(upE as unknown as MouseEvent);
           };
           document.addEventListener('pointerup', onUp, { once: true });
           return;
@@ -1113,7 +1192,7 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
           if (!dragging) {
             // Below threshold — treat as click
             cleanupReconnection();
-            handleEdgeClick(upE as unknown as MouseEvent);
+            onClick(upE as unknown as MouseEvent);
             return;
           }
 
@@ -1175,6 +1254,7 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
       };
 
       gEl.addEventListener('pointerdown', handlePointerDown);
+      edgeEndPress.set(gEl, { endDistance, press: handlePointerDown });
 
       // ── Hover feedback: show grab cursor near reconnectable endpoints ──
       const handlePointerMove = (e: PointerEvent) => {
@@ -1938,6 +2018,7 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
         gEl.removeEventListener('dblclick', handleDblClick);
         gEl.removeEventListener('pointerdown', handleControlPointPointerDown, true);
         gEl.removeEventListener('pointerdown', handlePointerDown);
+        edgeEndPress.delete(gEl);
         gEl.removeEventListener('pointermove', handlePointerMove);
         gEl.removeEventListener('keydown', handleEdgeKeyDown);
         gEl.removeEventListener('focus', handleEdgeFocus);
