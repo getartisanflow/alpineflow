@@ -26,7 +26,7 @@ import { HANDLE_CONNECTABLE_START_KEY, HANDLE_CONNECTABLE_END_KEY } from './flow
 import { DRAG_THRESHOLD, CONNECTION_ACTIVE_COLOR, CONNECTION_INVALID_COLOR } from '../../core/constants';
 import { createConnectionLine, findSnapTarget, startConnectionAutoPan, type ConnectionLineInstance } from '../connection-utils';
 import { isConnectable } from '../../core/node-flags';
-import { buildDragValidationContext } from '../drag-validation';
+import { buildDragValidationContext, connectionOptions, selfConnectionAllowed } from '../drag-validation';
 import { buildHandleIndex, type HandleIndex } from '../handle-index';
 
 let edgeIdCounter = 0;
@@ -212,7 +212,7 @@ export function applyValidationClasses(
     const targetNode = canvas.getNode(rec.nodeId);
     const builtInValid =
       targetNode?.connectable !== false &&
-      rec.nodeId !== sourceNodeId &&
+      (rec.nodeId !== sourceNodeId || selfConnectionAllowed(canvas, connection)) &&
       !vctx.existingTargets.has(`${rec.nodeId}|${rec.handleId}`) &&
       !vctx.cycleForbidden.has(rec.nodeId);
 
@@ -296,7 +296,7 @@ export function legacyApplyValidationClasses(
     // Run full validation chain
     const targetNode = canvas.getNode(targetNodeId);
     const builtInValid = targetNode?.connectable !== false
-      && isValidConnection(connection, edges, { preventCycles: canvas._config?.preventCycles });
+      && isValidConnection(connection, edges, connectionOptions(canvas));
     const limitValid = builtInValid && checkHandleLimits(containerEl, connection, edges);
     const handleValid = limitValid && runHandleValidators(containerEl, connection);
     const globalValid = handleValid
@@ -319,17 +319,64 @@ export function legacyApplyValidationClasses(
 }
 
 /**
- * Remove .flow-handle-valid / .flow-handle-invalid from all target handles, and
- * `.flow-connecting` from the container that revealed them. Every path that ends
- * a connect gesture already calls this, which is what makes it the one place the
- * flag can be dropped from.
+ * The SOURCE-end counterpart of `applyValidationClasses`: while an edge's source
+ * end is being moved, source handles are the drop targets. Marks each one
+ * `.flow-handle-valid` / `.flow-handle-invalid` (plus `.flow-handle-limit-reached`)
+ * for a connection from it to the edge's fixed target, with the same checks a
+ * reconnect gets on drop. Raises `.flow-reconnecting-source` on the container —
+ * not `.flow-connecting`, so target handles stay unringed for this gesture.
+ * Cleared by `clearValidationClasses`.
+ */
+export function applySourceValidationClasses(
+  containerEl: HTMLElement,
+  targetNodeId: string,
+  targetHandleId: string | undefined,
+  canvas: any,
+  excludeEdgeId?: string,
+): void {
+  containerEl.classList.add('flow-reconnecting-source');
+  const edges = excludeEdgeId
+    ? (canvas.edges as FlowEdge[]).filter(e => e.id !== excludeEdgeId)
+    : canvas.edges;
+  for (const el of containerEl.querySelectorAll<HTMLElement>('[data-flow-handle-type="source"]')) {
+    const sourceNodeId = (el.closest('[x-flow-node]') as HTMLElement | null)?.dataset.flowNodeId;
+    if (!sourceNodeId) continue;
+    let valid = el[HANDLE_CONNECTABLE_START_KEY] !== false;
+    let limitHit = false;
+    if (valid) {
+      const connection: Connection = {
+        source: sourceNodeId,
+        sourceHandle: el.dataset.flowHandleId ?? 'source',
+        target: targetNodeId,
+        targetHandle: targetHandleId,
+      };
+      const sourceNode = canvas.getNode(sourceNodeId);
+      const builtInValid = sourceNode?.connectable !== false
+        && isValidConnection(connection, edges, connectionOptions(canvas))
+        && checkConnectionRules(connection, canvas._config?.connectionRules, canvas._nodeMap);
+      const limitValid = builtInValid && checkHandleLimits(containerEl, connection, edges);
+      valid = limitValid && runHandleValidators(containerEl, connection)
+        && (!canvas._config?.isValidConnection || canvas._config.isValidConnection(connection));
+      limitHit = builtInValid && !limitValid;
+    }
+    el.classList.toggle('flow-handle-valid', valid);
+    el.classList.toggle('flow-handle-invalid', !valid);
+    el.classList.toggle('flow-handle-limit-reached', limitHit);
+  }
+}
+
+/**
+ * Remove .flow-handle-valid / .flow-handle-invalid from all handles, and
+ * `.flow-connecting` / `.flow-reconnecting-source` from the container that
+ * revealed them. Every path that ends a connect or reconnect gesture already
+ * calls this, which is what makes it the one place the flags can be dropped from.
  */
 export function clearValidationClasses(containerEl: HTMLElement): void {
-  containerEl.classList.remove('flow-connecting');
+  containerEl.classList.remove('flow-connecting', 'flow-reconnecting-source');
 
-  const targetHandles = containerEl.querySelectorAll('[data-flow-handle-type="target"]');
-  for (const targetEl of targetHandles) {
-    (targetEl as HTMLElement).classList.remove('flow-handle-valid', 'flow-handle-invalid', 'flow-handle-limit-reached');
+  const handles = containerEl.querySelectorAll('[data-flow-handle-type]');
+  for (const handleEl of handles) {
+    (handleEl as HTMLElement).classList.remove('flow-handle-valid', 'flow-handle-invalid', 'flow-handle-limit-reached');
   }
 }
 
@@ -493,7 +540,7 @@ export async function applyReconnectValidation(params: {
   };
 
   // ── Sync chain ─────────────────────────────────────────────────────────
-  if (!isValidConnection(newConnection, otherEdges, { preventCycles: canvas._config?.preventCycles })) {
+  if (!isValidConnection(newConnection, otherEdges, connectionOptions(canvas))) {
     return reject();
   }
   if (!checkConnectionRules(newConnection, canvas._config?.connectionRules, canvas._nodeMap)) {
@@ -583,7 +630,7 @@ export async function applyConnectValidation(params: {
   }
 
   // ── Sync chain ─────────────────────────────────────────────────────────
-  if (!isValidConnection(connection, edges, { preventCycles: canvas._config?.preventCycles })) {
+  if (!isValidConnection(connection, edges, connectionOptions(canvas))) {
     return reject();
   }
   if (!checkConnectionRules(connection, canvas._config?.connectionRules, canvas._nodeMap)) {
@@ -985,7 +1032,7 @@ export function startSourceHandlePointerInteraction(
           const targetNode = canvas.getNode(targetNodeId);
           const builtInValid = targetNode?.connectable !== false
             && entry.sourceNodeId !== targetNodeId
-            && isValidConnection(connection, canvas.edges, { preventCycles: canvas._config?.preventCycles });
+            && isValidConnection(connection, canvas.edges, connectionOptions(canvas));
           const rulesValid = builtInValid && checkConnectionRules(connection, canvas._config?.connectionRules, canvas._nodeMap);
           const limitValid = rulesValid && checkHandleLimits(containerEl!, connection, canvas.edges);
           const handleValid = limitValid && runHandleValidators(containerEl!, connection);
@@ -1018,6 +1065,7 @@ export function startSourceHandlePointerInteraction(
       containerEl,
       handleType: 'target',
       excludeNodeId: sourceNodeId,
+      sameNodeAllowed: (h: string) => selfConnectionAllowed(canvas, { source: sourceNodeId, sourceHandle: handleId, target: sourceNodeId, targetHandle: h }),
       cursorFlowPos,
       connectionSnapRadius,
       getNode: (id: string) => canvas.getNode(id),
@@ -1104,7 +1152,7 @@ export function startSourceHandlePointerInteraction(
 
           const builtInValid = targetNode?.connectable !== false
             && entry.sourceNodeId !== targetNodeId
-            && isValidConnection(connection, canvas.edges, { preventCycles: canvas._config?.preventCycles });
+            && isValidConnection(connection, canvas.edges, connectionOptions(canvas));
           const rulesValid = builtInValid && checkConnectionRules(connection, canvas._config?.connectionRules, canvas._nodeMap);
           const limitValid = rulesValid && checkHandleLimits(containerEl!, connection, canvas.edges);
           const handleValid = limitValid && runHandleValidators(containerEl!, connection);
@@ -1190,6 +1238,9 @@ export function startSourceHandlePointerInteraction(
     ghostEl?.remove();
     ghostEl = null;
     snappedHandle?.classList.remove('flow-handle-active');
+    // Hit-test BEFORE clearing: `.flow-connecting` is what lifts target handles
+    // above the source mirrors stacked on the same pip (schema rows under 'both').
+    const dropHit = snappedHandle ? null : document.elementFromPoint(upEvent.clientX, upEvent.clientY);
     clearValidationClasses(containerEl);
 
     const dropPosition = canvas.screenToFlowPosition(upEvent.clientX, upEvent.clientY);
@@ -1199,8 +1250,7 @@ export function startSourceHandlePointerInteraction(
 
     let targetHandle: HTMLElement | null = snappedHandle;
     if (!targetHandle) {
-      const dropTarget = document.elementFromPoint(upEvent.clientX, upEvent.clientY);
-      targetHandle = dropTarget?.closest('[data-flow-handle-type="target"]') as HTMLElement | null;
+      targetHandle = dropHit?.closest('[data-flow-handle-type="target"]') as HTMLElement | null;
     }
 
     if (targetHandle) {
@@ -1231,7 +1281,7 @@ export function startSourceHandlePointerInteraction(
           targetHandle: targetHandleId,
         };
 
-        if (isValidConnection(connection, canvas.edges, { preventCycles: canvas._config?.preventCycles })) {
+        if (isValidConnection(connection, canvas.edges, connectionOptions(canvas))) {
           if (!checkConnectionRules(connection, canvas._config?.connectionRules, canvas._nodeMap)) {
             debug('connection', 'Connection rejected (connection rules)', connection);
             dispatchConnectRejected(containerEl, connection);
@@ -1571,6 +1621,7 @@ export function startTargetHandlePointerInteraction(
       containerEl,
       handleType: 'target',
       excludeNodeId: connectedEdge.source,
+      sameNodeAllowed: (h: string) => selfConnectionAllowed(canvas, { source: connectedEdge.source, sourceHandle: connectedEdge.sourceHandle, target: connectedEdge.source, targetHandle: h }),
       cursorFlowPos,
       connectionSnapRadius,
       getNode: (id: string) => canvas.getNode(id),
@@ -2133,7 +2184,7 @@ export function registerFlowHandleDirective(Alpine: Alpine) {
 
           const connectEndBase = { source: canvas.pendingConnection.source, sourceHandle: canvas.pendingConnection.sourceHandle, position: { x: 0, y: 0 } };
 
-          if (isValidConnection(connection, canvas.edges, { preventCycles: canvas._config?.preventCycles })) {
+          if (isValidConnection(connection, canvas.edges, connectionOptions(canvas))) {
             const clickContainerEl = el.closest('.flow-container') as HTMLElement;
             if (!checkConnectionRules(connection, canvas._config?.connectionRules, canvas._nodeMap)) {
               debug('connection', 'Click-to-connect rejected (connection rules)', connection);

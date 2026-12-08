@@ -116,6 +116,18 @@ describe('isValidConnection', () => {
     expect(isValidConnection(conn, existingEdges)).toBe(false);
   });
 
+  it('allows a self-connection that allowSelf accepts', () => {
+    const conn: Connection = { source: 'a', target: 'a', sourceHandle: 'x', targetHandle: 'y' };
+    expect(isValidConnection(conn, existingEdges, { allowSelf: () => true })).toBe(true);
+    expect(isValidConnection(conn, existingEdges, { allowSelf: () => false })).toBe(false);
+  });
+
+  it('allowSelf is only asked about self-connections', () => {
+    const asked: Connection[] = [];
+    isValidConnection({ source: 'a', target: 'c' }, existingEdges, { allowSelf: (c) => { asked.push(c); return false; } });
+    expect(asked).toEqual([]);
+  });
+
   it('rejects duplicate edge', () => {
     const conn: Connection = {
       source: 'a',

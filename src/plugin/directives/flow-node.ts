@@ -32,6 +32,7 @@ import { collabStore } from '../../collab/store';
 import { createConnectionLine, findSnapTarget, startConnectionAutoPan, type ConnectionLineInstance } from '../connection-utils';
 import { applyValidationClasses, clearValidationClasses, checkHandleLimits, runHandleValidators, applyConnectValidation } from './flow-handle';
 import { isValidConnection, checkConnectionRules } from '../../core/connections';
+import { connectionOptions } from '../drag-validation';
 import { findProximityCandidate, type ProximityCandidate } from '../../core/proximity-connect';
 import { isDraggable, isConnectable, isSelectable } from '../../core/node-flags';
 
@@ -1518,7 +1519,7 @@ export function registerFlowNodeDirective(Alpine: Alpine) {
                 // signals would be noisy (fires on every tick the validation
                 // fails) and would confuse consumers who expect that event to
                 // mean "the user tried to connect and was rejected."
-                if (isValidConnection(connection, canvas.edges, { preventCycles: canvas._config?.preventCycles })) {
+                if (isValidConnection(connection, canvas.edges, connectionOptions(canvas))) {
                   const isRulesOk = checkConnectionRules(connection, canvas._config?.connectionRules, canvas._nodeMap);
                   const isHandleOk = isRulesOk && (containerEl ? checkHandleLimits(containerEl, connection, canvas.edges) : true);
                   const isValidatorOk = isHandleOk && (containerEl ? runHandleValidators(containerEl, connection) : true);
@@ -1679,6 +1680,8 @@ export function registerFlowNodeDirective(Alpine: Alpine) {
 
               connectionLineInstance.destroy();
               snappedHandle?.classList.remove('flow-handle-active');
+              // Hit-test before clearing `.flow-connecting`, which lifts targets above stacked source mirrors.
+              const dropHit = snappedHandle ? null : document.elementFromPoint(upE.clientX, upE.clientY);
               clearValidationClasses(containerEl);
               el.classList.remove('flow-easy-connecting');
 
@@ -1693,8 +1696,7 @@ export function registerFlowNodeDirective(Alpine: Alpine) {
               // Find target handle
               let targetHandle: HTMLElement | null = snappedHandle;
               if (!targetHandle) {
-                const dropTarget = document.elementFromPoint(upE.clientX, upE.clientY);
-                targetHandle = dropTarget?.closest('[data-flow-handle-type="target"]') as HTMLElement | null;
+                targetHandle = dropHit?.closest('[data-flow-handle-type="target"]') as HTMLElement | null;
               }
 
               if (!targetHandle) {

@@ -148,6 +148,8 @@ export function findSnapTarget(params: {
   containerEl: HTMLElement;
   handleType: 'source' | 'target';
   excludeNodeId: string;
+  /** Handles on `excludeNodeId` this accepts are candidates after all (a schema self-reference). */
+  sameNodeAllowed?: (handleId: string) => boolean;
   cursorFlowPos: XYPosition;
   connectionSnapRadius: number;
   getNode: (id: string) => { connectable?: boolean; locked?: boolean } | undefined;
@@ -175,7 +177,7 @@ export function findSnapTarget(params: {
     let minDist = params.connectionSnapRadius;
 
     for (const rec of candidates) {
-      if (rec.nodeId === params.excludeNodeId) continue;
+      if (rec.nodeId === params.excludeNodeId && !params.sameNodeAllowed?.(rec.handleId)) continue;
       if (params.targetNodeId && rec.nodeId !== params.targetNodeId) continue;
 
       const node = params.getNode(rec.nodeId);
@@ -212,7 +214,9 @@ export function findSnapTarget(params: {
   handles.forEach((th) => {
     const handleEl = th as HTMLElement;
     const nodeEl = handleEl.closest('[x-flow-node]') as HTMLElement | null;
-    if (!nodeEl || nodeEl.dataset.flowNodeId === params.excludeNodeId) return;
+    if (!nodeEl) return;
+    if (nodeEl.dataset.flowNodeId === params.excludeNodeId
+      && !params.sameNodeAllowed?.(handleEl.dataset.flowHandleId ?? params.handleType)) return;
 
     // Optional per-node filter for multi-connect
     if (params.targetNodeId && nodeEl.dataset.flowNodeId !== params.targetNodeId) return;

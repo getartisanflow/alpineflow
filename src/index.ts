@@ -129,6 +129,7 @@ export type {
   SchemaRowSlots,
   SchemaClassValue,
   SchemaRowClassResolver,
+  SchemaHandleSides,
   SchemaNodeClassResolver,
   SchemaRowClassContext,
   SchemaNodeClassContext,

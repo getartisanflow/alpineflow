@@ -100,5 +100,34 @@ export function buildDragValidationContext(
   return { existingTargets, cycleForbidden, sourceCounts, targetCounts };
 }
 
+/** The canvas fields the connection-option helpers read. */
+interface ConnectionOptionsCanvas {
+  _config?: { preventCycles?: boolean; schemaSelfHandles?: boolean };
+  _nodeElements?: Map<string, HTMLElement>;
+}
+
+/**
+ * Whether `connection`, which joins a node to itself, is allowed. Only on a
+ * schema node with `schemaSelfHandles` on, and only between two DIFFERENT rows:
+ * the row a connection starts from can't reference itself.
+ */
+export function selfConnectionAllowed(canvas: ConnectionOptionsCanvas, connection: Connection): boolean {
+  if (canvas._config?.schemaSelfHandles !== true) return false;
+  if (connection.sourceHandle === connection.targetHandle) return false;
+  const el = canvas._nodeElements?.get(connection.source);
+  return !!el && (el.classList.contains('flow-schema-node') || !!el.querySelector('.flow-schema-node'));
+}
+
+/** The `isValidConnection` options a canvas's config asks for. */
+export function connectionOptions(canvas: ConnectionOptionsCanvas): {
+  preventCycles?: boolean;
+  allowSelf: (connection: Connection) => boolean;
+} {
+  return {
+    preventCycles: canvas._config?.preventCycles,
+    allowSelf: (connection) => selfConnectionAllowed(canvas, connection),
+  };
+}
+
 /** Re-exported for callers threading connections through the context. */
 export type { Connection };
