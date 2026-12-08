@@ -1704,6 +1704,13 @@ export interface FlowCanvasConfig {
   schemaTargetHandles?: SchemaHandleSides;
 
   /**
+   * Let a schema row connect to another row of the same table (a self-reference,
+   * e.g. `employees.manager_id` → `employees.id`). The row a connection starts
+   * from stays invalid. Default `false`: no self-connections.
+   */
+  schemaSelfHandles?: boolean;
+
+  /**
    * Resolve CSS classes to apply to a schema node, as a pure function of the node
    * data. Return a class string / array to class the `.flow-schema-node` host, or a
    * {@link SchemaNodeClassMap} to target the host, header, and body individually.

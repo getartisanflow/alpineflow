@@ -108,16 +108,16 @@ export function checkConnectionRules(
 
 /**
  * Validate whether a connection is allowed.
- * Basic rules: no self-connections, no duplicate edges.
+ * Basic rules: no self-connections (unless `allowSelf` accepts it), no duplicate edges.
  * Optional: reject connections that would create a directed cycle.
  */
 export function isValidConnection(
   connection: Connection,
   existingEdges: { source: string; target: string; sourceHandle?: string; targetHandle?: string }[],
-  options?: { preventCycles?: boolean },
+  options?: { preventCycles?: boolean; allowSelf?: (connection: Connection) => boolean },
 ): boolean {
   // No self-connections
-  if (connection.source === connection.target) {
+  if (connection.source === connection.target && !options?.allowSelf?.(connection)) {
     return false;
   }
 

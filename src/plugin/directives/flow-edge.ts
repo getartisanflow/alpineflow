@@ -19,6 +19,7 @@ import { normalizeMarker, getMarkerId } from '../../core/markers';
 import { isConnectable } from '../../core/node-flags';
 import { isEdgeSelectable } from '../../core/edge-flags';
 import { applyValidationClasses, applySourceValidationClasses, clearValidationClasses, applyReconnectValidation, setDragLineValidating } from './flow-handle';
+import { selfConnectionAllowed } from '../drag-validation';
 import {
   createConnectionLine,
   findSnapTarget,
@@ -1056,6 +1057,9 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
             containerEl,
             handleType: draggedEnd === 'target' ? 'target' : 'source',
             excludeNodeId: draggedEnd === 'target' ? edge.source : edge.target,
+            sameNodeAllowed: (h: string) => selfConnectionAllowed(canvas, draggedEnd === 'target'
+              ? { source: edge.source, sourceHandle: edge.sourceHandle, target: edge.source, targetHandle: h }
+              : { source: edge.target, sourceHandle: h, target: edge.target, targetHandle: edge.targetHandle }),
             cursorFlowPos: flowPos,
             connectionSnapRadius,
             getNode: (id: string) => canvas.getNode(id),

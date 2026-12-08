@@ -62,6 +62,7 @@ Drag from a source handle to connect — the snap radius highlights valid target
 | `connectionRules` | `ConnectionRules` | — | Declarative type-based connection filtering. See [Connection rules](#connection-rules) below. |
 | `schemaSourceHandles` | `'left' \| 'right' \| 'both'` | `'right'` | Sides of an `x-flow-schema` row a connection can be dragged from. See [Which sides take connections](../nodes/schema.md#which-sides-take-connections). |
 | `schemaTargetHandles` | `'left' \| 'right' \| 'both'` | `'left'` | Sides of an `x-flow-schema` row a connection can be dropped on. See [Which sides take connections](../nodes/schema.md#which-sides-take-connections). |
+| `schemaSelfHandles` | `boolean` | `false` | Let an `x-flow-schema` row connect to another row of the same table. See [Self-references](../nodes/schema.md#self-references). |
 | `delegatedHandleEvents` | `boolean` | `true` | Start connect/reconnect gestures from ONE delegated `pointerdown` listener per canvas instead of one per handle. See [Handle event delegation](#handle-event-delegation) below. |
 
 ## Handle event delegation

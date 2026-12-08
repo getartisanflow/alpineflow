@@ -244,6 +244,18 @@ An unrecognised value falls back to the default. The options are read when a row
 
 The live and switched-off handles carry the classes `flow-schema-handle--live` and `flow-schema-handle--off`, for styling them yourself.
 
+## Self-references
+
+By default a row can't connect to its own table: while a connection is dragged, every handle on that table is marked invalid. Set `schemaSelfHandles` to allow a self-reference, such as an `employees.manager_id` that points at `employees.id`:
+
+```js
+flowCanvas({
+  schemaSelfHandles: true,   // default false
+})
+```
+
+With it on, the other rows of the same table are valid drop spots. The row the connection started from stays invalid, so a field can't reference itself. Moving an existing edge's end follows the same rule. It only applies to nodes rendered by `x-flow-schema`. `preventCycles` still wins, since a self-reference is a cycle.
+
 ## Customizing rendering
 
 You rarely have to fork the directive to customize it — style fields with metadata + CSS, augment the rendered output per-render with **hooks** (class resolvers and decorators), or skip the directive and roll your own template. The full guide, with live examples, lives in the Schema addon docs:
