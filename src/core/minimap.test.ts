@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { createMiniMap } from './minimap';
 import type { MiniMapState } from './minimap';
-import type { FlowNode } from './types';
+import type { FlowCanvasConfig, FlowNode } from './types';
 
 function fullState(): MiniMapState {
   return {
@@ -113,6 +113,79 @@ describe('minimap and the canvas double-click gesture', () => {
 
     mm.destroy();
     container.remove();
+  });
+});
+
+describe('minimap wheel zoom', () => {
+  function mounted(config: FlowCanvasConfig) {
+    const container = document.createElement('div');
+    const state = fullState();
+    state.viewport = { x: -135, y: 90, zoom: 1.2 };
+    let transforms = 0;
+    const mm = createMiniMap(container, {
+      getState: () => state,
+      setViewport: (vp) => {
+        // Match the pan/zoom controller's defaults for partial transforms.
+        state.viewport = { x: vp.x ?? 0, y: vp.y ?? 0, zoom: vp.zoom ?? 1 };
+        transforms++;
+      },
+      config,
+    });
+    return { container, state, transforms: () => transforms, mm };
+  }
+
+  function wheel(container: HTMLElement, deltaY: number): WheelEvent {
+    const e = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true });
+    container.querySelector('.flow-minimap svg')!.dispatchEvent(e);
+    return e;
+  }
+
+  function flowCentre(state: MiniMapState): [number, number] {
+    return [
+      (state.containerWidth / 2 - state.viewport.x) / state.viewport.zoom,
+      (state.containerHeight / 2 - state.viewport.y) / state.viewport.zoom,
+    ];
+  }
+
+  it('keeps the flow point under the canvas centre when zooming in and out', () => {
+    const { container, state, mm } = mounted({ minimapZoomable: true });
+    const [x, y] = flowCentre(state);
+    for (const [deltaY, zoom] of [[-100, 1.32], [100, 1.188]]) {
+      expect(wheel(container, deltaY).defaultPrevented).toBe(true);
+      expect(state.viewport.zoom).toBeCloseTo(zoom);
+      const [actualX, actualY] = flowCentre(state);
+      expect(actualX).toBeCloseTo(x);
+      expect(actualY).toBeCloseTo(y);
+    }
+    mm.destroy();
+  });
+
+  it('clamps at both bounds without moving the centre or reapplying the transform at the limit', () => {
+    const { container, state, transforms, mm } = mounted({ minimapZoomable: true, minZoom: 1.15, maxZoom: 1.25 });
+    const [x, y] = flowCentre(state);
+    for (const [deltaY, bound] of [[-100, 1.25], [100, 1.15]]) {
+      wheel(container, deltaY);
+      expect(state.viewport.zoom).toBe(bound);
+      const [actualX, actualY] = flowCentre(state);
+      expect(actualX).toBeCloseTo(x);
+      expect(actualY).toBeCloseTo(y);
+      const applied = transforms();
+      expect(wheel(container, deltaY).defaultPrevented).toBe(true);
+      expect(transforms()).toBe(applied);
+    }
+    expect(transforms()).toBe(2);
+    mm.destroy();
+  });
+
+  it('lets the canvas handle the wheel when minimap zoom is off', () => {
+    const { container, transforms, mm } = mounted({ minimapZoomable: false });
+    let reachedCanvas = 0;
+    container.addEventListener('wheel', () => { reachedCanvas++; });
+
+    expect(wheel(container, -100).defaultPrevented).toBe(false);
+    expect(transforms()).toBe(0);
+    expect(reachedCanvas).toBe(1);
+    mm.destroy();
   });
 });
 

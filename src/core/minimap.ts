@@ -26,7 +26,7 @@ export interface MiniMapState {
   containerHeight: number;
 }
 
-/** Subset of state that `updateViewport` needs — no node mapping. */
+/** Viewport and container dimensions — no node mapping. */
 export interface MiniMapViewportState {
   viewport: Viewport;
   containerWidth: number;
@@ -36,7 +36,7 @@ export interface MiniMapViewportState {
 export interface MiniMapOptions {
   getState: () => MiniMapState;
   /**
-   * Lean getter used by `updateViewport` — resolves only the viewport and
+   * Lean getter used by viewport updates and wheel zoom — resolves only the viewport and
    * container size, skipping the full `toAbsoluteNodes` remap `getState` does.
    * Falls back to `getState` when omitted.
    */
@@ -313,14 +313,26 @@ export function createMiniMap(
       return;
     }
     e.preventDefault();
+    // The canvas's own wheel handler must not apply a second zoom.
+    e.stopPropagation();
 
-    const state = getState();
+    const { viewport, containerWidth, containerHeight } = options.getViewportState?.() ?? getState();
     const minZoom = config.minZoom ?? 0.5;
     const maxZoom = config.maxZoom ?? 2;
     const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
-    const newZoom = Math.min(Math.max(state.viewport.zoom * zoomFactor, minZoom), maxZoom);
+    const zoom = Math.min(Math.max(viewport.zoom * zoomFactor, minZoom), maxZoom);
+    if (zoom === viewport.zoom) return;
 
-    setViewport({ zoom: newZoom });
+    if (!containerWidth || !containerHeight) {
+      setViewport({ ...viewport, zoom });
+      return;
+    }
+
+    // Keep the flow point under the canvas centre fixed, like the zoom controls.
+    const cx = containerWidth / 2;
+    const cy = containerHeight / 2;
+    const k = zoom / viewport.zoom;
+    setViewport({ x: cx - (cx - viewport.x) * k, y: cy - (cy - viewport.y) * k, zoom });
   }
 
   svg.addEventListener('wheel', onWheel, { passive: false });

@@ -1860,7 +1860,8 @@ export function registerFlowCanvas(Alpine: Alpine) {
             containerHeight: this._container?.clientHeight ?? 0,
           }),
           getViewportState: () => ({
-            viewport: this.viewport,
+            // Wheel steps can arrive before the reactive viewport's next frame.
+            viewport: this._viewportLive ?? this.viewport,
             containerWidth: this._container?.clientWidth ?? 0,
             containerHeight: this._container?.clientHeight ?? 0,
           }),
