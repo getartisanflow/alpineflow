@@ -141,6 +141,37 @@ function rectCenter(r: DOMRect): XYPosition {
 }
 
 /**
+ * Screen-space center of an endpoint node, used as `opposingCenter` by the
+ * handle picker at the OTHER end of the edge.
+ *
+ * A viewport-culled node is `display: none`, so its `getBoundingClientRect()`
+ * is all zeros and the rect center would read as (0, 0), the top-left of the
+ * screen. The edge would then pick its handle as if the other node sat up
+ * there. For such a node, derive the center from its flow position and size
+ * and convert it to screen space with the container rect and viewport.
+ */
+function nodeScreenCenter(
+  nodeEl: HTMLElement | null,
+  node: FlowNode,
+  container: Element,
+  viewport: { x: number; y: number; zoom: number },
+  configOrigin?: [number, number],
+): XYPosition | undefined {
+  if (!nodeEl) return undefined;
+  const r = nodeEl.getBoundingClientRect();
+  if (!hasNoLayoutBox(r) || nodeEl.style.display !== 'none') return rectCenter(r);
+  const w = node.dimensions?.width ?? DEFAULT_NODE_WIDTH;
+  const h = node.dimensions?.height ?? DEFAULT_NODE_HEIGHT;
+  const origin = node.nodeOrigin ?? configOrigin ?? [0, 0];
+  const zoom = viewport.zoom || 1;
+  const containerRect = container.getBoundingClientRect();
+  return {
+    x: containerRect.left + viewport.x + (node.position.x - w * origin[0] + w / 2) * zoom,
+    y: containerRect.top + viewport.y + (node.position.y - h * origin[1] + h / 2) * zoom,
+  };
+}
+
+/**
  * Pick the handle element whose center is geometrically closest to
  * `opposingCenter` (the OTHER endpoint's screen-space rect center).
  *
@@ -1405,8 +1436,9 @@ export function registerFlowEdgeDirective(Alpine: Alpine) {
             ?? container.querySelector(`[data-flow-node-id="${CSS.escape(edge.source)}"]`)) as HTMLElement | null;
           const targetNodeEl = (canvas._nodeElements?.get(edge.target)
             ?? container.querySelector(`[data-flow-node-id="${CSS.escape(edge.target)}"]`)) as HTMLElement | null;
-          const sourceCenter = sourceNodeEl ? rectCenter(sourceNodeEl.getBoundingClientRect()) : undefined;
-          const targetCenter = targetNodeEl ? rectCenter(targetNodeEl.getBoundingClientRect()) : undefined;
+          const centerViewport = Alpine.raw(canvas).viewport ?? { x: 0, y: 0, zoom: 1 };
+          const sourceCenter = nodeScreenCenter(sourceNodeEl, sourceNode, container, centerViewport, configOrigin);
+          const targetCenter = nodeScreenCenter(targetNodeEl, targetNode, container, centerViewport, configOrigin);
 
           sourcePos = resolveHandlePosition(container, edge.source, edge.sourceHandle, 'source', rawSource, targetCenter, sourceNodeEl);
           targetPos = resolveHandlePosition(container, edge.target, edge.targetHandle, 'target', rawTarget, sourceCenter, targetNodeEl);
